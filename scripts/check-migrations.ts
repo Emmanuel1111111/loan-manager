@@ -7,19 +7,50 @@ import { join } from "node:path";
 
 const MIGRATIONS_DIR = join(import.meta.dirname, "..", "drizzle", "migrations");
 
+interface JournalEntry {
+  idx: number;
+  tag: string;
+}
+
 interface Journal {
-  entries: { idx: number; tag: string }[];
+  entries: JournalEntry[];
+}
+
+// Narrowed rather than asserted: this file is the guard against a malformed journal, so it has
+// to cope with one that does not have the shape it expects.
+function isJournalEntry(value: unknown): value is JournalEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "idx" in value &&
+    typeof value.idx === "number" &&
+    "tag" in value &&
+    typeof value.tag === "string"
+  );
+}
+
+function isJournal(value: unknown): value is Journal {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "entries" in value &&
+    Array.isArray(value.entries) &&
+    value.entries.every(isJournalEntry)
+  );
 }
 
 function checkMigrations() {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith(".sql"))
     .map((name) => name.replace(/\.sql$/, ""))
-    .sort();
+    .toSorted();
 
-  const journal = JSON.parse(
+  const parsed: unknown = JSON.parse(
     readFileSync(join(MIGRATIONS_DIR, "meta", "_journal.json"), "utf8"),
-  ) as Journal;
+  );
+  if (!isJournal(parsed))
+    throw new Error("drizzle/migrations/meta/_journal.json does not list migration entries.");
+  const journal = parsed;
   const registered = journal.entries.map((entry) => entry.tag);
 
   const unregistered = files.filter((file) => !registered.includes(file));

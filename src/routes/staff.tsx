@@ -61,7 +61,8 @@ interface StaffRow {
 
 function invitationState(row: StaffRow) {
   if (row.invitation_accepted_at) return "Password set";
-  if (row.invitation_expires_at) return `Invited, expires ${row.invitation_expires_at.slice(0, 10)}`;
+  if (row.invitation_expires_at)
+    return `Invited, expires ${row.invitation_expires_at.slice(0, 10)}`;
   if (row.onboarding_email_sent_at) return "Invitation expired";
   return "Not invited";
 }

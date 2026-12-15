@@ -25,12 +25,14 @@ async function bytes(blob: Blob): Promise<Uint8Array> {
 
   const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.addEventListener("load", () => {
       const result = reader.result;
       if (result instanceof ArrayBuffer) resolve(result);
       else reject(new Error("Expected an ArrayBuffer from FileReader."));
-    };
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the blob."));
+    });
+    reader.addEventListener("error", () => {
+      reject(reader.error ?? new Error("Could not read the blob."));
+    });
     reader.readAsArrayBuffer(blob);
   });
   return new Uint8Array(buffer);
@@ -51,7 +53,10 @@ describe("Excel cell types", () => {
   it("writes a calendar date as a real Date so Excel can sort it", () => {
     const cell = date("2026-03-09");
     expect(cell).toMatchObject({ type: Date, format: "dd/mm/yyyy" });
-    expect((cell as { value: Date }).value.toISOString()).toBe("2026-03-09T00:00:00.000Z");
+    // Cell is a union of the object form and a bare primitive, so narrow before reading value.
+    const value = typeof cell === "object" && cell !== null && "value" in cell ? cell.value : cell;
+    expect(value).toBeInstanceOf(Date);
+    if (value instanceof Date) expect(value.toISOString()).toBe("2026-03-09T00:00:00.000Z");
   });
 
   it("passes anything that is not a clean date through as text, never shifted", () => {

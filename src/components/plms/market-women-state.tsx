@@ -1,12 +1,20 @@
 import { useState } from "react";
 import type { usePlms } from "@/lib/plms/store";
-import type {
-  GuarantorRelationship,
-  RepaymentFrequency,
-  terms,
-} from "@/lib/plms/model";
+import type { GuarantorRelationship, RepaymentFrequency, terms } from "@/lib/plms/model";
 
 export type Step = 1 | 2 | 3 | 4 | 5 | 6;
+
+export const STEP_ORDER: readonly Step[] = [1, 2, 3, 4, 5, 6];
+
+/**
+ * Move one step forwards or backwards, clamped at both ends.
+ *
+ * Indexing the declared order keeps the result a `Step` without asserting one: arithmetic on the
+ * union widens to `number`, which is why the callers used to cast the result back.
+ */
+export function shiftStep(current: Step, delta: 1 | -1): Step {
+  return STEP_ORDER[STEP_ORDER.indexOf(current) + delta] ?? current;
+}
 
 export interface GuarantorDraft {
   full_name: string;

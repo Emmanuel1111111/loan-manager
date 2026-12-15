@@ -1,12 +1,5 @@
 import { closeDatabase, database, hashPassword } from "../src/lib/plms/database.server";
 
-// The first administrator used to be upserted inside loginFn, from ADMIN_EMAIL and
-// ADMIN_PASSWORD, on every single login attempt. That meant an unauthenticated wrong-password
-// request triggered a database write and a key derivation, and because the upsert was
-// `on conflict do nothing`, rotating ADMIN_PASSWORD silently had no effect at all.
-//
-// Bootstrap is an explicit, one-time deploy step instead. Run it once, then remove ADMIN_EMAIL
-// and ADMIN_PASSWORD from the environment.
 
 async function bootstrapAdmin() {
   const email = process.env["ADMIN_EMAIL"]?.trim().toLowerCase();

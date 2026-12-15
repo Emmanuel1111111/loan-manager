@@ -24,6 +24,11 @@ services:
     # `/` redirects to /auth for a signed-out visitor, and Render treats a 307 as unhealthy.
     # /auth itself renders the sign-in page with a 200 and touches no database.
     healthCheckPath: /auth
+    # Migrations are applied from a developer machine, because a free instance has no shell and
+    # preDeployCommand is paid-only. On a paid instance, uncomment this and drop the manual step:
+    #   preDeployCommand: bun run db:migrate
+    # `admin:bootstrap` must NOT go there — it is one-time, and while ADMIN_PASSWORD is set it
+    # would reset the administrator's password on every single deploy.
     envVars:
       # Pinned because package.json's engines range has no upper bound in Render's eyes; an
       # unbounded range resolves to the newest Node release.

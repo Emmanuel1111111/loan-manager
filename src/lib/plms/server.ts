@@ -23,10 +23,7 @@ export {
 const SEES_FULL_PII: readonly Role[] = ["admin", "loan_officer", "loan_manager"];
 const SEES_PHONE: readonly Role[] = [...SEES_FULL_PII, "accounts_officer"];
 
-function projectCustomer(
-  row: Customer,
-  role: Role,
-): Customer {
+function projectCustomer(row: Customer, role: Role): Customer {
   const full = SEES_FULL_PII.includes(role);
   return {
     ...row,
@@ -188,6 +185,7 @@ export const addCustomerFn = createServerFn({ method: "POST" })
     )
       throw new Error("Passport photo must be 2 MB or smaller.");
 
+    const mimeType = base.profilePhotoMimeType ?? "";
     return {
       name: base.name,
       email: base.email,
@@ -196,9 +194,9 @@ export const addCustomerFn = createServerFn({ method: "POST" })
       address: base.address,
       id: base.id,
       profilePhotoBase64: base.profilePhotoBase64 ?? null,
-      profilePhotoMimeType: isImageMimeType(base.profilePhotoMimeType ?? "")
-        ? (base.profilePhotoMimeType as "image/jpeg" | "image/png")
-        : null,
+      // Narrowed through the guard, so the checked value is the one used. Calling the guard on
+      // a separate expression left the property itself un-narrowed and needed an assertion.
+      profilePhotoMimeType: isImageMimeType(mimeType) ? mimeType : null,
     };
   })
   .handler(async ({ data }) => {

@@ -81,9 +81,8 @@ export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: (
       </p>
       {isLocalLink(link) && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-          This link points at this computer, so it will not open on anyone else’s device. Set
-          “Staff invitation website URL” in Settings to your public address once the app is
-          hosted.
+          This link points at this computer, so it will not open on anyone else’s device. Set “Staff
+          invitation website URL” in Settings to your public address once the app is hosted.
         </p>
       )}
     </div>
@@ -124,8 +123,8 @@ export function StaffInviteForm(props: {
     <div className="rounded-lg border bg-card p-5">
       <h2 className="font-semibold">Add staff</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        The staff member receives a single-use link and chooses their own password. You never set
-        or share a password.
+        The staff member receives a single-use link and chooses their own password. You never set or
+        share a password.
       </p>
 
       <form onSubmit={submit} className="mt-4 grid gap-3 sm:grid-cols-4">
@@ -173,7 +172,8 @@ export function StaffInviteForm(props: {
               onChoiceChange({ ...choice, viaEmail: event.target.checked });
             }}
           />
-          Email <span className="text-muted-foreground">{channelLabel(channels.email, "Resend")}</span>
+          Email{" "}
+          <span className="text-muted-foreground">{channelLabel(channels.email, "Resend")}</span>
         </label>
         <label className="flex items-center gap-2">
           <input

@@ -13,6 +13,7 @@ import { saveMarketProfileFn } from "./market-profile.functions";
 import { getWorkspaceSettingsFn, saveWorkspaceSettingsFn } from "./settings.functions";
 import {
   DEFAULT_WORKSPACE_SETTINGS,
+  isGuarantorRelationship,
   isStatus,
   validPayment,
   type EditableWorkspaceSettings,
@@ -31,10 +32,7 @@ interface Records {
   repayments: Repayment[];
 }
 
-type NewLoan = Pick<
-  Loan,
-  "customer_id" | "principal" | "interest_rate" | "months" | "purpose"
-> &
+type NewLoan = Pick<Loan, "customer_id" | "principal" | "interest_rate" | "months" | "purpose"> &
   Partial<
     Pick<
       Loan,
@@ -122,6 +120,29 @@ interface Store extends Records {
 const Context = createContext<Store | null>(null);
 const EMPTY_RECORDS: Records = { customers: [], loans: [], repayments: [] };
 
+// Read once at module load, not during render: reading the clock while rendering is impure and
+// made every render produce a different value. It is only the fallback shown before the first
+// load returns, after which the server's own date takes over.
+const BROWSER_TODAY = new Date().toISOString().slice(0, 10);
+
+// Neither of these touches provider state, so they live at module scope rather than being
+// rebuilt on every render.
+async function getGuarantors(loanId: string): Promise<Guarantor[]> {
+  const rows = await getGuarantorsFn({ data: { loan_id: loanId } });
+  return rows.map((row) => ({
+    ...row,
+    // The column has a CHECK constraint, so the guard only restates for the type system what
+    // the database already enforces.
+    relationship: isGuarantorRelationship(row.relationship) ? row.relationship : "Fellow Trader",
+    market_stall_no: row.market_stall_no ?? "",
+    signature_data: row.signature_data ?? "",
+  }));
+}
+
+async function saveMarketProfile(data: MarketProfileDraft) {
+  await saveMarketProfileFn({ data });
+}
+
 export function PlmsProvider({ children }: { children: ReactNode }) {
   const [identity, setIdentity] = useState<{
     id: string;
@@ -192,7 +213,7 @@ export function PlmsProvider({ children }: { children: ReactNode }) {
   const records = query.data ?? EMPTY_RECORDS;
   // The server's own date, so arrears and date bounds agree with what it will accept. Falling
   // back to the browser clock only matters before the first load completes.
-  const today = query.data?.today ?? new Date().toISOString().slice(0, 10);
+  const today = query.data?.today ?? BROWSER_TODAY;
 
   async function refresh() {
     await queryClient.invalidateQueries({ queryKey: ["plms"] });
@@ -239,21 +260,10 @@ export function PlmsProvider({ children }: { children: ReactNode }) {
     await addGuarantorFn({ data: { ...data, loan_id: loanId } });
     await refresh();
   }
-  async function getGuarantors(loanId: string) {
-    const result = await getGuarantorsFn({ data: { loan_id: loanId } });
-    return result.map((g) => ({
-      ...g,
-      market_stall_no: g.market_stall_no ?? "",
-      signature_data: g.signature_data ?? "",
-    })) as Guarantor[];
-  }
   async function approveLoan(data: ApprovalDraft) {
     const result = await approveLoanFn({ data });
     await refresh();
     return result;
-  }
-  async function saveMarketProfile(data: MarketProfileDraft) {
-    await saveMarketProfileFn({ data });
   }
   async function changePassword(currentPassword: string, newPassword: string) {
     await changePasswordFn({ data: { currentPassword, newPassword } });

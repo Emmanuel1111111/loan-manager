@@ -12,15 +12,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
 import { terms } from "@/lib/plms/model";
-import { useMarketWomenForm, type Step } from "./market-women-state";
+import { shiftStep, useMarketWomenForm, type Step } from "./market-women-state";
 import { MarketWomenStepsEarly } from "./market-women-steps";
 import { MarketWomenStepsLate } from "./market-women-review";
 
@@ -182,9 +177,7 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
       reset();
       setStep(1);
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Unable to submit the loan application.",
-      );
+      setError(reason instanceof Error ? reason.message : "Unable to submit the loan application.");
     } finally {
       setBusy(false);
     }
@@ -241,7 +234,7 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
               disabled={step === 1 || busy}
               onClick={() => {
                 setError("");
-                setStep((current) => (current > 1 ? ((current - 1) as Step) : current));
+                setStep((current) => shiftStep(current, -1));
               }}
             >
               <ArrowLeft />
@@ -251,8 +244,7 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
               <Button
                 type="button"
                 onClick={() => {
-                  if (validateStep())
-                    setStep((current) => (current < 6 ? ((current + 1) as Step) : current));
+                  if (validateStep()) setStep((current) => shiftStep(current, 1));
                 }}
               >
                 Next

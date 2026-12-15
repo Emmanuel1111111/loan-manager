@@ -54,6 +54,14 @@ interface ArkeselResponse {
 }
 
 /**
+ * The body is whatever the provider sent, so it is narrowed rather than asserted. Every field
+ * stays `unknown` and is checked at the point of use; only being an object is required here.
+ */
+function isArkeselResponse(value: unknown): value is ArkeselResponse {
+  return typeof value === "object" && value !== null;
+}
+
+/**
  * Send one SMS. Never throws for a delivery failure — the caller has usually already committed
  * the change the message is about, and a provider outage must not look like that change failed.
  */
@@ -67,8 +75,7 @@ export async function sendSms(phone: string, message: string): Promise<SmsResult
     };
 
   const recipient = normalisePhone(phone);
-  if (!recipient)
-    return { delivered: false, message: `"${phone}" is not a valid phone number.` };
+  if (!recipient) return { delivered: false, message: `"${phone}" is not a valid phone number.` };
 
   try {
     const response = await fetch(ENDPOINT, {
@@ -87,7 +94,12 @@ export async function sendSms(phone: string, message: string): Promise<SmsResult
 
     // Arkesel answers 200 with {"status":"success"|"error", ...}; an error status still arrives
     // as 200, so the body has to be read rather than trusting the HTTP code.
-    const payload = (await response.json()) as ArkeselResponse;
+    const payload: unknown = await response.json();
+    if (!isArkeselResponse(payload))
+      return {
+        delivered: false,
+        message: "The SMS provider returned a response that could not be read.",
+      };
     if (payload.status !== "success")
       return {
         delivered: false,

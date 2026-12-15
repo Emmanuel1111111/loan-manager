@@ -179,8 +179,7 @@ export const resendStaffInviteFn = createServerFn({ method: "POST" })
     const staff = rows[0];
     if (!staff) throw new Error("Staff account not found.");
     if (!isRole(staff.role)) throw new Error("That account has an invalid role.");
-    if (data.viaSms && !staff.phone)
-      throw new Error("That account has no phone number on file.");
+    if (data.viaSms && !staff.phone) throw new Error("That account has no phone number on file.");
 
     // A new link invalidates the previous one, so a forwarded or stale link stops working.
     const token = await sql.begin(async (transaction) => {
