@@ -1,68 +1,45 @@
 import { createServerFn } from "@tanstack/react-start";
-import { currentUser, database } from "./database.server";
+import { z } from "zod";
+import { database, recordActivity, requireUser } from "./database.server";
 import {
-  type ApprovalRole,
-  type CurrencyCode,
+  APPROVAL_ROLES,
+  CURRENCY_CODES,
+  INTEREST_METHODS,
+  RELEASE_ROLES,
+  REPAYMENT_FREQUENCIES,
   type EditableWorkspaceSettings,
-  type InterestMethod,
-  type RepaymentFrequency,
-  type ReleaseRole,
 } from "./model";
+import { isArkeselConfigured } from "./arkesel.server";
 import { readWorkspaceSettings } from "./settings.server";
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-function isCurrencyCode(value: unknown): value is CurrencyCode {
-  return value === "GHS" || value === "USD" || value === "GBP";
-}
-
-function isInterestMethod(value: unknown): value is InterestMethod {
-  return value === "flat" || value === "reducing_balance";
-}
-
-function isRepaymentFrequency(value: unknown): value is RepaymentFrequency {
-  return value === "monthly" || value === "biweekly" || value === "weekly";
-}
-
-function isApprovalRole(value: unknown): value is ApprovalRole {
-  return value === "loan_manager" || value === "management";
-}
-
-function isReleaseRole(value: unknown): value is ReleaseRole {
-  return value === "accounts_officer" || value === "management";
-}
+// Unions come from model.ts so every validator agrees. The hand-written copy here previously
+// omitted "daily", so saving daily repayment settings failed with "Invalid workspace settings."
+// even though the database and the loan handlers both accepted it.
+const settingsInput = z
+  .object({
+    appBaseUrl: z.string().trim().min(1, "Enter the staff website URL."),
+    currencyCode: z.enum(CURRENCY_CODES),
+    interestMethod: z.enum(INTEREST_METHODS),
+    repaymentFrequency: z.enum(REPAYMENT_FREQUENCIES),
+    minTermMonths: z.number().int().min(1).max(120),
+    maxTermMonths: z.number().int().min(1).max(120),
+    approvalRole: z.enum(APPROVAL_ROLES),
+    releaseRole: z.enum(RELEASE_ROLES),
+    smsEnabled: z.boolean(),
+    smsWebhookUrl: z.string().trim().max(2048).default(""),
+    smsSenderName: z.string().trim().max(32),
+  })
+  .refine(
+    (value) => value.minTermMonths <= value.maxTermMonths,
+    "The shortest loan term cannot be longer than the longest.",
+  );
 
 function validateSettings(data: unknown): EditableWorkspaceSettings {
-  if (
-    !isObject(data) ||
-    typeof data["appBaseUrl"] !== "string" ||
-    !isCurrencyCode(data["currencyCode"]) ||
-    !isInterestMethod(data["interestMethod"]) ||
-    !isRepaymentFrequency(data["repaymentFrequency"]) ||
-    typeof data["minTermMonths"] !== "number" ||
-    !Number.isInteger(data["minTermMonths"]) ||
-    typeof data["maxTermMonths"] !== "number" ||
-    !Number.isInteger(data["maxTermMonths"]) ||
-    !isApprovalRole(data["approvalRole"]) ||
-    !isReleaseRole(data["releaseRole"]) ||
-    typeof data["smsEnabled"] !== "boolean" ||
-    typeof data["smsWebhookUrl"] !== "string" ||
-    typeof data["smsSenderName"] !== "string"
-  )
-    throw new Error("Invalid workspace settings.");
-
-  if (
-    data["minTermMonths"] < 1 ||
-    data["maxTermMonths"] > 120 ||
-    data["minTermMonths"] > data["maxTermMonths"]
-  )
-    throw new Error("Loan terms must be between 1 and 120 months.");
+  const parsed = settingsInput.parse(data);
 
   let appBaseUrl: URL;
   try {
-    appBaseUrl = new URL(data["appBaseUrl"].trim());
+    appBaseUrl = new URL(parsed.appBaseUrl);
   } catch {
     throw new Error("Enter a valid website URL for staff invitations.");
   }
@@ -75,41 +52,26 @@ function validateSettings(data: unknown): EditableWorkspaceSettings {
   )
     throw new Error("Staff website URL must be a valid HTTP or HTTPS base URL.");
 
-  const smsWebhookUrl = data["smsWebhookUrl"].trim();
-  const smsSenderName = data["smsSenderName"].trim();
-  if (smsWebhookUrl.length > 2048 || smsSenderName.length > 32)
-    throw new Error("SMS settings are too long.");
-  if (smsWebhookUrl) {
-    let url: URL;
-    try {
-      url = new URL(smsWebhookUrl);
-    } catch {
-      throw new Error("Enter a valid SMS webhook URL.");
-    }
-    if (!["http:", "https:"].includes(url.protocol))
-      throw new Error("SMS webhook URL must use HTTP or HTTPS.");
-  }
-  if (data["smsEnabled"] && (!smsWebhookUrl || !smsSenderName))
-    throw new Error("Enter the SMS webhook URL and sender name before enabling SMS.");
+  // The provider endpoint and sender id are server configuration (ARKESEL_*), not editable
+  // settings, so enabling SMS only needs the toggle; the handler checks the server is ready.
 
   return {
     appBaseUrl: appBaseUrl.origin,
-    currencyCode: data["currencyCode"],
-    interestMethod: data["interestMethod"],
-    repaymentFrequency: data["repaymentFrequency"],
-    minTermMonths: data["minTermMonths"],
-    maxTermMonths: data["maxTermMonths"],
-    approvalRole: data["approvalRole"],
-    releaseRole: data["releaseRole"],
-    smsEnabled: data["smsEnabled"],
-    smsWebhookUrl,
-    smsSenderName,
+    currencyCode: parsed.currencyCode,
+    interestMethod: parsed.interestMethod,
+    repaymentFrequency: parsed.repaymentFrequency,
+    minTermMonths: parsed.minTermMonths,
+    maxTermMonths: parsed.maxTermMonths,
+    approvalRole: parsed.approvalRole,
+    releaseRole: parsed.releaseRole,
+    smsEnabled: parsed.smsEnabled,
+    smsWebhookUrl: parsed.smsWebhookUrl,
+    smsSenderName: parsed.smsSenderName,
   };
 }
 
 export const getWorkspaceSettingsFn = createServerFn({ method: "GET" }).handler(async () => {
-  const user = await currentUser();
-  if (!user) throw new Error("Unauthorized");
+  const user = await requireUser();
   const settings = await readWorkspaceSettings();
   if (user.role === "admin") return settings;
   return {
@@ -125,14 +87,15 @@ export const getWorkspaceSettingsFn = createServerFn({ method: "GET" }).handler(
 export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
   .validator(validateSettings)
   .handler(async ({ data }) => {
-    const user = await currentUser();
-    if (!user || user.role !== "admin") throw new Error("Administrator access required.");
-    if (data.smsEnabled && !process.env["SMS_API_KEY"])
-      throw new Error("Configure SMS_API_KEY on the server before enabling SMS.");
+    const user = await requireUser(["admin"]);
+    if (data.smsEnabled && !isArkeselConfigured())
+      throw new Error(
+        "Set ARKESEL_API_KEY and ARKESEL_SENDER_ID on the server before switching SMS on.",
+      );
 
     const sql = database();
-    try {
-      const updated = await sql`
+    await sql.begin(async (transaction) => {
+      const updated = await transaction`
         update plms.workspace_settings
         set app_base_url=${data.appBaseUrl},
             currency_code=${data.currencyCode},
@@ -150,9 +113,8 @@ export const saveWorkspaceSettingsFn = createServerFn({ method: "POST" })
         returning singleton
       `;
       if (updated.length !== 1) throw new Error("Workspace settings are missing.");
-    } finally {
-      await sql.end();
-    }
+      await recordActivity(transaction, user.id, "settings.update", "workspace", user.id);
+    });
 
     return readWorkspaceSettings();
   });

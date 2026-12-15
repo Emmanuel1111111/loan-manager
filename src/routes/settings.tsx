@@ -1,12 +1,10 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { requireAdmin } from "@/lib/plms/route-guards";
 import { Shell } from "@/components/plms/shell";
 import { Settings } from "@/components/plms/settings";
-import { getIdentityFn } from "@/lib/plms/server";
 export const Route = createFileRoute("/settings")({
   beforeLoad: async () => {
-    const user = await getIdentityFn();
-    if (!user) throw redirect({ to: "/auth" });
-    if (user.role !== "admin") throw redirect({ to: "/" });
+    await requireAdmin();
   },
   head: () => ({
     meta: [

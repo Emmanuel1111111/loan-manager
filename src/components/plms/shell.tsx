@@ -18,6 +18,7 @@ import {
   Landmark,
   CircleHelp,
   LockKeyhole,
+  KeyRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -26,7 +27,14 @@ import { roleNames } from "@/lib/plms/model";
 import { logoutFn } from "@/lib/plms/server";
 import { toast } from "sonner";
 export type Section =
-  "Dashboard" | "Customers" | "Loans" | "Repayments" | "Reports" | "Staff & access" | "Settings";
+  | "Dashboard"
+  | "Customers"
+  | "Loans"
+  | "Repayments"
+  | "Reports"
+  | "Staff & access"
+  | "Settings"
+  | "Account";
 const navigation = [
   { title: "Dashboard", path: "/", icon: LayoutDashboard },
   { title: "Customers", path: "/customers", icon: Users },
@@ -117,6 +125,14 @@ export function Shell({ section, children }: { section: Section; children: React
           </>
         )}
         <div className="mt-auto">
+          {store.authenticated && (
+            <Button variant="nav" className="w-full text-xs" asChild>
+              <Link to="/account">
+                <KeyRound size={17} />
+                Your account
+              </Link>
+            </Button>
+          )}
           <Button variant="nav" className="w-full text-xs" onClick={() => setHelp(true)}>
             <CircleHelp size={17} />
             Help & support
