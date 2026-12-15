@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: loan_manager_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/loan_manager_test
+      ALLOW_INSECURE_COOKIES: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # Oxlint's TypeScript config loader requires >=22.18. Below that it fails to load
+      # oxlint.config.ts and none of the project's own rules run — including the 400-line
+      # file limit.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18.0
+
+      - run: bun install --frozen-lockfile
+
+      # Fails when a migration file is not registered in _journal.json. drizzle-kit applies
+      # what the journal lists, so an unregistered migration is silently skipped.
+      - name: Check migrations are registered
+        run: bun run db:check
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Lint
+        run: bun run lint
+
+      - name: Apply migrations
+        run: bun run db:migrate
+
+      - name: Test
+        run: bun run test
+
+      - name: Build
+        run: bun run build

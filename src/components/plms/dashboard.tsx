@@ -15,11 +15,13 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { usePlms } from "@/lib/plms/store";
-import { can, currency, currencyTotals, downloadCsv } from "@/lib/plms/model";
+import { can, currency, currencyTotals } from "@/lib/plms/model";
+import { downloadExcel, headingRow, money, text } from "@/lib/plms/export-excel";
 import { PageHeading, Person, StatusBadge } from "./shell";
-import { LoanForm } from "./forms";
+import { MarketWomenLoanForm } from "./forms";
 import { DashboardPerformance } from "./dashboard-performance";
 
 const chartColors = ["var(--primary)", "var(--warning)", "var(--info)", "var(--destructive)"];
@@ -43,20 +45,37 @@ export function Dashboard() {
     { name: "Overdue", value: overdue.length },
   ];
 
-  function exportPortfolio() {
-    downloadCsv("plms-portfolio", [
-      ["Loan", "Customer", "Currency", "Principal", "Total due", "Paid", "Outstanding", "Status"],
-      ...loans.map((loan) => [
-        loan.reference,
-        customers.find((customer) => customer.id === loan.customer_id)?.name ?? "",
-        loan.currency_code,
-        loan.principal,
-        loan.total_due,
-        loan.paid,
-        loan.total_due - loan.paid,
-        loan.status,
-      ]),
-    ]);
+  async function exportPortfolio() {
+    try {
+      await downloadExcel("Loan Manager - Portfolio", {
+        name: "Portfolio",
+        columnWidths: [14, 26, 10, 14, 14, 14, 14, 12],
+        rows: [
+          headingRow([
+            "Loan",
+            "Customer",
+            "Currency",
+            "Principal",
+            "Total due",
+            "Paid",
+            "Outstanding",
+            "Status",
+          ]),
+          ...loans.map((loan) => [
+            text(loan.reference),
+            text(customers.find((customer) => customer.id === loan.customer_id)?.name),
+            text(loan.currency_code),
+            money(loan.principal),
+            money(loan.total_due),
+            money(loan.paid),
+            money(loan.total_due - loan.paid),
+            text(loan.status),
+          ]),
+        ],
+      });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not build the Excel file.");
+    }
   }
 
   const metrics = [
@@ -105,14 +124,14 @@ export function Dashboard() {
         title="Portfolio overview"
         description="A clear picture of your lending business, all in one place."
       >
-        <Button variant="outline" onClick={exportPortfolio}>
+        <Button variant="outline" onClick={() => { void exportPortfolio(); }}>
           <Download />
           Export report
         </Button>
         {can(role, "loan") && (
           <Button onClick={() => setForm(true)}>
             <Plus />
-            New loan
+            New loan application
           </Button>
         )}
       </PageHeading>
@@ -342,7 +361,7 @@ export function Dashboard() {
           </div>
         </section>
       </div>
-      <LoanForm open={form} onOpenChange={setForm} />
+      <MarketWomenLoanForm open={form} onOpenChange={setForm} />
     </>
   );
 }

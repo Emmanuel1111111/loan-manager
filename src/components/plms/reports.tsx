@@ -1,8 +1,19 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { ArrowUpRight, CalendarDays, Download, FileSpreadsheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlms } from "@/lib/plms/store";
-import { currencyTotals, downloadCsv } from "@/lib/plms/model";
+import { currencyTotals } from "@/lib/plms/model";
+import {
+  count,
+  date,
+  downloadExcel,
+  headingRow,
+  money,
+  percent,
+  text,
+  type Row,
+} from "@/lib/plms/export-excel";
 import { PageHeading } from "./shell";
 
 export function Reports() {
@@ -15,8 +26,14 @@ export function Reports() {
   const disbursed = store.loans.filter((loan) => loan.disbursed_at && inRange(loan.disbursed_at));
   const repayments = store.repayments.filter((repayment) => inRange(repayment.payment_date));
 
+  const customerName = (customerId: string) =>
+    store.customers.find((customer) => customer.id === customerId)?.name ?? "";
+
+  // Amounts are written as numbers and dates as real dates, so Excel can sort, filter and total
+  // a report without the reader retyping anything.
+  const LOAN_WIDTHS = [14, 26, 12, 10, 14, 16, 12, 12, 18, 14, 14, 14, 12];
   const loanRows = (items: typeof loans) => [
-    [
+    headingRow([
       "Loan",
       "Customer",
       "Date",
@@ -30,21 +47,21 @@ export function Reports() {
       "Paid",
       "Outstanding",
       "Status",
-    ],
+    ]),
     ...items.map((loan) => [
-      loan.reference,
-      store.customers.find((customer) => customer.id === loan.customer_id)?.name ?? "",
-      loan.created_at.slice(0, 10),
-      loan.currency_code,
-      loan.principal,
-      loan.interest_method,
-      loan.interest_rate,
-      loan.months,
-      loan.repayment_frequency,
-      loan.total_due,
-      loan.paid,
-      loan.total_due - loan.paid,
-      loan.status,
+      text(loan.reference),
+      text(customerName(loan.customer_id)),
+      date(loan.created_at.slice(0, 10)),
+      text(loan.currency_code),
+      money(loan.principal),
+      text(loan.interest_method),
+      percent(loan.interest_rate),
+      count(loan.months),
+      text(loan.repayment_frequency),
+      money(loan.total_due),
+      money(loan.paid),
+      money(loan.total_due - loan.paid),
+      text(loan.status),
     ]),
   ];
 
@@ -53,17 +70,18 @@ export function Reports() {
       name: "Customer register",
       description: "Customer contact and identification records",
       count: store.customers.filter((customer) => inRange(customer.created_at)).length,
+      widths: [26, 28, 16, 20, 34, 12],
       rows: () => [
-        ["Name", "Email", "Phone", "Identification", "Address", "Registered"],
+        headingRow(["Name", "Email", "Phone", "Identification", "Address", "Registered"]),
         ...store.customers
           .filter((customer) => inRange(customer.created_at))
           .map((customer) => [
-            customer.name,
-            customer.email,
-            customer.phone,
-            customer.identification,
-            customer.address,
-            customer.created_at.slice(0, 10),
+            text(customer.name),
+            text(customer.email),
+            text(customer.phone),
+            text(customer.identification),
+            text(customer.address),
+            date(customer.created_at.slice(0, 10)),
           ]),
       ],
     },
@@ -71,20 +89,22 @@ export function Reports() {
       name: "Loan applications",
       description: "Applications, terms and approval status",
       count: loans.length,
+      widths: LOAN_WIDTHS,
       rows: () => loanRows(loans),
     },
     {
       name: "Disbursement report",
       description: "Approved funds released to customers",
       count: disbursed.length,
+      widths: [14, 26, 14, 10, 14],
       rows: () => [
-        ["Loan", "Customer", "Disbursed date", "Currency", "Amount"],
+        headingRow(["Loan", "Customer", "Disbursed date", "Currency", "Amount"]),
         ...disbursed.map((loan) => [
-          loan.reference,
-          store.customers.find((customer) => customer.id === loan.customer_id)?.name ?? "",
-          loan.disbursed_at ?? "",
-          loan.currency_code,
-          loan.principal,
+          text(loan.reference),
+          text(customerName(loan.customer_id)),
+          date(loan.disbursed_at),
+          text(loan.currency_code),
+          money(loan.principal),
         ]),
       ],
     },
@@ -92,17 +112,18 @@ export function Reports() {
       name: "Repayment report",
       description: "Collections, payment methods and references",
       count: repayments.length,
+      widths: [14, 14, 10, 14, 16, 20],
       rows: () => [
-        ["Loan", "Payment date", "Currency", "Amount", "Method", "Reference"],
+        headingRow(["Loan", "Payment date", "Currency", "Amount", "Method", "Reference"]),
         ...repayments.map((repayment) => {
           const loan = store.loans.find((item) => item.id === repayment.loan_id);
           return [
-            loan?.reference ?? "",
-            repayment.payment_date,
-            loan?.currency_code ?? "",
-            repayment.amount,
-            repayment.method,
-            repayment.reference,
+            text(loan?.reference),
+            date(repayment.payment_date),
+            text(loan?.currency_code),
+            money(repayment.amount),
+            text(repayment.method),
+            text(repayment.reference),
           ];
         }),
       ],
@@ -111,15 +132,34 @@ export function Reports() {
       name: "Outstanding balances",
       description: "Current unpaid balances on disbursed loans",
       count: disbursed.filter((loan) => loan.total_due > loan.paid).length,
+      widths: LOAN_WIDTHS,
       rows: () => loanRows(disbursed.filter((loan) => loan.total_due > loan.paid)),
     },
     {
       name: "Overdue loans",
       description: "Current loans with unpaid due instalments",
       count: disbursed.filter((loan) => loan.status === "Overdue").length,
+      widths: LOAN_WIDTHS,
       rows: () => loanRows(disbursed.filter((loan) => loan.status === "Overdue")),
     },
   ];
+
+  // The filename carries the reporting period, so a folder of exports stays self-describing.
+  const period = from || to !== store.today ? ` ${from || "start"} to ${to || "today"}` : "";
+
+  async function exportReport(report: { name: string; widths: number[]; rows: () => Row[] }) {
+    try {
+      await downloadExcel(`Loan Manager - ${report.name}${period}`, {
+        name: report.name,
+        rows: report.rows(),
+        columnWidths: report.widths,
+      });
+    } catch (reason) {
+      toast.error(
+        reason instanceof Error ? reason.message : "Could not build the Excel file.",
+      );
+    }
+  }
 
   const metricTotals = [
     {
@@ -218,15 +258,12 @@ export function Reports() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  downloadCsv(
-                    `plms-${report.name.toLowerCase().replaceAll(" ", "-")}`,
-                    report.rows(),
-                  )
-                }
+                onClick={() => {
+                  void exportReport(report);
+                }}
               >
                 <Download />
-                Export CSV
+                Export Excel
               </Button>
             </div>
           </article>

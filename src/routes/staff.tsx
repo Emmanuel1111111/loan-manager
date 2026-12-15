@@ -1,8 +1,9 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { requireAdmin } from "@/lib/plms/route-guards";
 import { PageHeading, Shell } from "@/components/plms/shell";
-import { roleNames, type Role } from "@/lib/plms/model";
+import { roleNames, isRoleValue, ROLES, type Role } from "@/lib/plms/model";
 import { usePlms } from "@/lib/plms/store";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -11,14 +12,18 @@ import {
   resendStaffInviteFn,
   updateStaffFn,
   removeStaffFn,
+  getDeliveryChannelsFn,
 } from "@/lib/plms/staff.functions";
-import { getIdentityFn } from "@/lib/plms/server";
+import {
+  InvitationLink,
+  StaffInviteForm,
+  type DeliveryChoice,
+  type InviteValues,
+} from "@/components/plms/staff-invite";
 
 export const Route = createFileRoute("/staff")({
   beforeLoad: async () => {
-    const user = await getIdentityFn();
-    if (!user) throw redirect({ to: "/auth" });
-    if (user.role !== "admin") throw redirect({ to: "/" });
+    await requireAdmin();
   },
   head: () => ({
     meta: [
@@ -41,102 +46,136 @@ const duties: Record<Role, string> = {
   management: "Views dashboards and reports; may be assigned approval or release access.",
 };
 
+interface StaffRow {
+  id: string;
+  email: string;
+  phone: string | null;
+  role: Role;
+  created_at: string;
+  onboarding_email_sent_at: string | null;
+  must_change_password: boolean;
+  invitation_accepted_at: string | null;
+  invitation_expires_at: string | null;
+  isSelf: boolean;
+}
+
+function invitationState(row: StaffRow) {
+  if (row.invitation_accepted_at) return "Password set";
+  if (row.invitation_expires_at) return `Invited, expires ${row.invitation_expires_at.slice(0, 10)}`;
+  if (row.onboarding_email_sent_at) return "Invitation expired";
+  return "Not invited";
+}
+
 function Page() {
-  const { email, role, settings } = usePlms();
-  const [staff, setStaff] = useState<
-    {
-      id: string;
-      email: string;
-      role: Role;
-      created_at: string;
-      onboarding_email_sent_at: string | null;
-    }[]
-  >([]);
+  const { email, role } = usePlms();
+  const [staff, setStaff] = useState<StaffRow[]>([]);
+  const [channels, setChannels] = useState({ email: false, sms: false });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
-  const roles: Role[] = ["admin", "loan_officer", "loan_manager", "accounts_officer", "management"];
-  function isRole(value: string): value is Role {
-    return roles.some((item) => item === value);
-  }
+  const [link, setLink] = useState("");
+  const [choice, setChoice] = useState<DeliveryChoice>({
+    viaEmail: false,
+    viaSms: false,
+    viaLink: true,
+  });
+
   const refresh = useCallback(async () => {
     if (role !== "admin") return;
     try {
-      setStaff(await listStaffFn());
+      const [rows, available] = await Promise.all([listStaffFn(), getDeliveryChannelsFn()]);
+      setStaff(rows);
+      setChannels(available);
+      // Default to whatever the server can actually send on, and fall back to handing the link
+      // over by hand when it can send on nothing.
+      setChoice({
+        viaEmail: available.email,
+        viaSms: !available.email && available.sms,
+        viaLink: !available.email && !available.sms,
+      });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load staff");
     }
   }, [role]);
+
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  async function addStaff(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const staffEmail = form.get("email");
-    const password = form.get("password");
-    const staffRole = form.get("role");
-    if (
-      typeof staffEmail !== "string" ||
-      typeof password !== "string" ||
-      typeof staffRole !== "string"
-    )
-      return;
+
+  const canSend = (choice.viaEmail && channels.email) || (choice.viaSms && channels.sms);
+
+  async function addStaff(values: InviteValues) {
     setBusy(true);
     setError("");
+    setLink("");
     try {
-      const result = await createStaffFn({
-        data: { email: staffEmail, password, role: staffRole },
-      });
-      formElement.reset();
+      const result = await createStaffFn({ data: { ...values, ...choice } });
       await refresh();
-      if (result.emailSent) {
-        toast.success("Staff added; onboarding email sent.");
-        if (result.message) toast.warning(result.message);
-      } else {
-        toast.error(`Staff was added, but the onboarding email failed: ${result.message}`);
-      }
+      if (result.link) setLink(result.link);
+      if (result.sent) toast.success(result.message);
+      else toast.warning(result.message);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not create staff");
+      const message = caught instanceof Error ? caught.message : "Could not create staff";
+      setError(message);
+      toast.error(message);
     } finally {
       setBusy(false);
     }
   }
-  async function resendInvite(id: string) {
+
+  /** `byLink` asks for a fresh link to hand over instead of sending it anywhere. */
+  async function resendInvite(row: StaffRow, byLink: boolean) {
     setError("");
-    setSendingInviteId(id);
+    setLink("");
+    setSendingInviteId(row.id);
     try {
-      const result = await resendStaffInviteFn({ data: { id } });
+      const result = await resendStaffInviteFn({
+        data: {
+          id: row.id,
+          viaEmail: !byLink && channels.email,
+          viaSms: !byLink && channels.sms && Boolean(row.phone),
+          viaLink: byLink,
+        },
+      });
       await refresh();
-      toast.success("Onboarding email sent.");
-      if (result.message) toast.warning(result.message);
+      if (result.link) setLink(result.link);
+      toast.success(result.message);
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : "Could not send onboarding email.";
+      const message = caught instanceof Error ? caught.message : "Could not send the invitation.";
       setError(message);
       toast.error(message);
     } finally {
       setSendingInviteId(null);
     }
   }
+
   async function changeRole(id: string, nextRole: Role) {
     setError("");
     try {
       await updateStaffFn({ data: { id, role: nextRole } });
       await refresh();
+      toast.success("Role updated.");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not change role");
+      const message = caught instanceof Error ? caught.message : "Could not change role";
+      setError(message);
+      toast.error(message);
+      await refresh();
     }
   }
-  async function remove(id: string) {
+
+  async function remove(row: StaffRow) {
     setError("");
     try {
-      await removeStaffFn({ data: { id } });
+      await removeStaffFn({ data: { id: row.id } });
       await refresh();
+      toast.success(`${row.email} removed.`);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not remove staff");
+      const message = caught instanceof Error ? caught.message : "Could not remove staff";
+      setError(message);
+      toast.error(message);
     }
   }
+
   return (
     <Shell section="Staff & access">
       <PageHeading
@@ -148,7 +187,7 @@ function Page() {
         }
       />
       <ul className="grid gap-3 sm:grid-cols-2">
-        {roles.map((item) => (
+        {ROLES.map((item) => (
           <li key={item} className="rounded-lg border bg-card p-4">
             <p className="font-medium">{roleNames[item]}</p>
             <p className="text-sm text-muted-foreground">{duties[item]}</p>
@@ -157,63 +196,37 @@ function Page() {
       </ul>
       {role === "admin" && (
         <section className="mt-8 space-y-5">
-          <div className="rounded-lg border bg-card p-5">
-            <h2 className="font-semibold">Add staff</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Email delivery:{" "}
-              {settings.emailConfigured ? "Resend configured" : "Resend not configured"}
-            </p>
-            <form
-              onSubmit={(event) => {
-                void addStaff(event);
+          <StaffInviteForm
+            channels={channels}
+            choice={choice}
+            onChoiceChange={setChoice}
+            busy={busy}
+            onSubmit={(values) => {
+              void addStaff(values);
+            }}
+          />
+
+          {link && (
+            <InvitationLink
+              link={link}
+              onDismiss={() => {
+                setLink("");
               }}
-              className="mt-4 grid gap-3 sm:grid-cols-4"
-            >
-              <input
-                name="email"
-                type="email"
-                required
-                placeholder="Staff email"
-                className="rounded-md border bg-background px-3 py-2"
-              />
-              <input
-                name="password"
-                type="password"
-                minLength={12}
-                required
-                placeholder="Temporary password"
-                className="rounded-md border bg-background px-3 py-2"
-              />
-              <select
-                name="role"
-                className="rounded-md border bg-background px-3 py-2"
-                defaultValue="loan_officer"
-              >
-                {roles.map((item) => (
-                  <option key={item} value={item}>
-                    {roleNames[item]}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" disabled={busy || !settings.emailConfigured}>
-                {busy ? "Adding…" : "Add staff"}
-              </Button>
-            </form>
-            <p className="mt-3 text-xs text-muted-foreground">
-              The onboarding email contains the sign-in link and assigned role, never the temporary
-              password. Share the password separately.
-            </p>
-          </div>
+            />
+          )}
+
           {error && (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           )}
-          <div className="overflow-hidden rounded-lg border">
+
+          <div className="overflow-x-auto rounded-lg border">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b bg-muted/50">
                   <th className="p-3">Email</th>
+                  <th className="p-3">Phone</th>
                   <th className="p-3">Role</th>
                   <th className="p-3">Invitation</th>
                   <th className="p-3">Action</th>
@@ -222,50 +235,79 @@ function Page() {
               <tbody>
                 {staff.map((item) => (
                   <tr key={item.id} className="border-b last:border-0">
-                    <td className="p-3">{item.email}</td>
                     <td className="p-3">
-                      <select
-                        aria-label={`Role for ${item.email}`}
-                        value={item.role}
-                        onChange={(event) => {
-                          const nextRole = event.target.value;
-                          if (isRole(nextRole)) void changeRole(item.id, nextRole);
-                        }}
-                        className="rounded-md border bg-background px-2 py-1"
-                      >
-                        {roles.map((itemRole) => (
-                          <option key={itemRole} value={itemRole}>
-                            {roleNames[itemRole]}
-                          </option>
-                        ))}
-                      </select>
+                      {item.email}
+                      {item.isSelf && (
+                        <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          you
+                        </span>
+                      )}
                     </td>
+                    <td className="p-3 text-muted-foreground">{item.phone ?? "—"}</td>
                     <td className="p-3">
-                      {item.onboarding_email_sent_at
-                        ? `Sent ${item.onboarding_email_sent_at.slice(0, 10)}`
-                        : "Not sent"}
+                      {item.isSelf ? (
+                        // Your own role is read-only here. One click on this dropdown used to
+                        // remove your own access, and the Settings and Staff pages with it.
+                        <span title="Ask another administrator to change your role.">
+                          {roleNames[item.role]}
+                        </span>
+                      ) : (
+                        <select
+                          aria-label={`Role for ${item.email}`}
+                          value={item.role}
+                          onChange={(event) => {
+                            const nextRole = event.target.value;
+                            if (isRoleValue(nextRole)) void changeRole(item.id, nextRole);
+                          }}
+                          className="rounded-md border bg-background px-2 py-1"
+                        >
+                          {ROLES.map((itemRole) => (
+                            <option key={itemRole} value={itemRole}>
+                              {roleNames[itemRole]}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </td>
+                    <td className="p-3 text-muted-foreground">{invitationState(item)}</td>
                     <td className="p-3">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={!settings.emailConfigured || sendingInviteId === item.id}
-                        onClick={() => {
-                          void resendInvite(item.id);
-                        }}
-                      >
-                        {sendingInviteId === item.id ? "Sending…" : "Resend invite"}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="ml-2"
-                        onClick={() => {
-                          void remove(item.id);
-                        }}
-                      >
-                        Remove
-                      </Button>
+                      {!item.isSelf && (
+                        <>
+                          {canSend && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={sendingInviteId === item.id}
+                              onClick={() => {
+                                void resendInvite(item, false);
+                              }}
+                            >
+                              {sendingInviteId === item.id ? "Sending…" : "Resend invitation"}
+                            </Button>
+                          )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={canSend ? "ml-2" : ""}
+                            disabled={sendingInviteId === item.id}
+                            onClick={() => {
+                              void resendInvite(item, true);
+                            }}
+                          >
+                            Copy link
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="ml-2"
+                            onClick={() => {
+                              void remove(item);
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}

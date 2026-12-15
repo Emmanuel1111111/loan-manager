@@ -1,0 +1,51 @@
+# Render Blueprint for Loan Manager.
+#
+# One web service, not a static site plus an API. This is a TanStack Start app: pages are
+# server-rendered and every `createServerFn` handler is compiled into the same Node process,
+# which also serves the client assets from .output/public. A Render Static Site would serve a
+# shell whose login, loan and report calls all 404.
+#
+# The database is not declared here. Render's free Postgres is deleted roughly 44 days after
+# creation with no backups, so this project uses Supabase instead; DATABASE_URL is set by hand
+# from Supabase's *session* pooler (port 5432), which keeps the prepared statements the Postgres
+# driver uses by default. See README "Deploying to Render".
+
+services:
+  - type: web
+    name: loan-manager
+    runtime: node
+    plan: free
+    # Frankfurt is the closest free region to Ghana. Keep the Supabase project in eu-central-1
+    # so the two sit near each other.
+    region: frankfurt
+    branch: main
+    buildCommand: bun install && bun run build
+    startCommand: bun run start
+    # `/` redirects to /auth for a signed-out visitor, and Render treats a 307 as unhealthy.
+    # /auth itself renders the sign-in page with a 200 and touches no database.
+    healthCheckPath: /auth
+    envVars:
+      # Pinned because package.json's engines range has no upper bound in Render's eyes; an
+      # unbounded range resolves to the newest Node release.
+      - key: NODE_VERSION
+        value: 22.18.0
+      # Secrets are entered in the dashboard, never committed. `sync: false` stops Render
+      # prompting for them on every blueprint sync and keeps them out of this file.
+      - key: DATABASE_URL
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
+      - key: ARKESEL_API_KEY
+        sync: false
+      - key: ARKESEL_SENDER_ID
+        sync: false
+      - key: SMS_ENABLED
+        value: "false"
+      # ALLOW_INSECURE_COOKIES is deliberately absent. Render terminates TLS and forwards
+      # x-forwarded-proto, which cookies.server.ts reads to decide the Secure flag, so the
+      # session cookie is marked Secure automatically. Setting it here would switch that off.
+      #
+      # ADMIN_EMAIL and ADMIN_PASSWORD are also absent. Add them in the dashboard only to run
+      # `admin:bootstrap` once against a new database, then delete them.

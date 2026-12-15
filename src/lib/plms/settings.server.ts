@@ -1,4 +1,5 @@
 import { database } from "./database.server";
+import { isArkeselConfigured } from "./arkesel.server";
 import { isResendConfigured } from "./email.server";
 import {
   type ApprovalRole,
@@ -25,32 +26,28 @@ interface SettingsRow {
 
 export async function readWorkspaceSettings(): Promise<WorkspaceSettings> {
   const sql = database();
-  try {
-    const rows = await sql<SettingsRow[]>`
-      select app_base_url, currency_code, interest_method, repayment_frequency, min_term_months,
-             max_term_months, approval_role, release_role, sms_enabled,
-             sms_webhook_url, sms_sender_name
-      from plms.workspace_settings
-      where singleton = true
-    `;
-    const row = rows[0];
-    if (!row) throw new Error("Workspace settings are missing.");
-    return {
-      appBaseUrl: row.app_base_url,
-      currencyCode: row.currency_code,
-      interestMethod: row.interest_method,
-      repaymentFrequency: row.repayment_frequency,
-      minTermMonths: row.min_term_months,
-      maxTermMonths: row.max_term_months,
-      approvalRole: row.approval_role,
-      releaseRole: row.release_role,
-      smsEnabled: row.sms_enabled ?? process.env["SMS_ENABLED"] === "true",
-      smsWebhookUrl: row.sms_webhook_url ?? process.env["SMS_WEBHOOK_URL"] ?? "",
-      smsSenderName: row.sms_sender_name ?? process.env["SMS_SENDER_NAME"] ?? "",
-      smsApiKeyConfigured: Boolean(process.env["SMS_API_KEY"]),
-      emailConfigured: isResendConfigured(),
-    };
-  } finally {
-    await sql.end();
-  }
+  const rows = await sql<SettingsRow[]>`
+    select app_base_url, currency_code, interest_method, repayment_frequency, min_term_months,
+           max_term_months, approval_role, release_role, sms_enabled,
+           sms_webhook_url, sms_sender_name
+    from plms.workspace_settings
+    where singleton = true
+  `;
+  const row = rows[0];
+  if (!row) throw new Error("Workspace settings are missing.");
+  return {
+    appBaseUrl: row.app_base_url,
+    currencyCode: row.currency_code,
+    interestMethod: row.interest_method,
+    repaymentFrequency: row.repayment_frequency,
+    minTermMonths: row.min_term_months,
+    maxTermMonths: row.max_term_months,
+    approvalRole: row.approval_role,
+    releaseRole: row.release_role,
+    smsEnabled: row.sms_enabled ?? process.env["SMS_ENABLED"] === "true",
+    smsWebhookUrl: row.sms_webhook_url ?? process.env["SMS_WEBHOOK_URL"] ?? "",
+    smsSenderName: row.sms_sender_name ?? process.env["SMS_SENDER_NAME"] ?? "",
+    smsApiKeyConfigured: isArkeselConfigured(),
+    emailConfigured: isResendConfigured(),
+  };
 }

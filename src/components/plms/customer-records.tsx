@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Plus, Search, Download, ArrowUpRight, Pencil } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
-import { can, currency, downloadCsv, type Customer } from "@/lib/plms/model";
+import { can, currency, type Customer } from "@/lib/plms/model";
+import { date, downloadExcel, headingRow, text } from "@/lib/plms/export-excel";
 import { PageHeading, Person, StatusBadge } from "./shell";
 import { CustomerForm } from "./customer-form";
 import { DocumentsPanel } from "./documents";
@@ -21,11 +23,26 @@ export function Customers({ initialSearch = "" }: { initialSearch?: string }) {
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
-  function exportData() {
-    downloadCsv("plms-customers", [
-      ["Name", "Email", "Phone", "Identification", "Address"],
-      ...filtered.map((c) => [c.name, c.email, c.phone, c.identification, c.address]),
-    ]);
+  async function exportData() {
+    try {
+      await downloadExcel("Loan Manager - Customers", {
+        name: "Customers",
+        columnWidths: [26, 28, 16, 20, 34, 12],
+        rows: [
+          headingRow(["Name", "Email", "Phone", "Identification", "Address", "Registered"]),
+          ...filtered.map((c) => [
+            text(c.name),
+            text(c.email),
+            text(c.phone),
+            text(c.identification),
+            text(c.address),
+            date(c.created_at.slice(0, 10)),
+          ]),
+        ],
+      });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not build the Excel file.");
+    }
   }
   return (
     <>
@@ -33,7 +50,7 @@ export function Customers({ initialSearch = "" }: { initialSearch?: string }) {
         title="Customers"
         description="Know your customers. Keep every relationship in view."
       >
-        <Button variant="outline" onClick={exportData}>
+        <Button variant="outline" onClick={() => { void exportData(); }}>
           <Download />
           Export
         </Button>
@@ -162,11 +179,13 @@ export function Customers({ initialSearch = "" }: { initialSearch?: string }) {
                     <StatusBadge status={l.status} />
                   </Link>
                 ))}
-              <DocumentsPanel
-                kind="customer"
-                recordId={detail.id}
-                authenticated={store.authenticated}
-              />
+              {can(store.role, "documents") && (
+                <DocumentsPanel
+                  kind="customer"
+                  recordId={detail.id}
+                  authenticated={store.authenticated}
+                />
+              )}
               {can(store.role, "customer") && (
                 <Button
                   variant="outline"

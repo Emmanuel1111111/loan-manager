@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Plus, Search, Download } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { usePlms } from "@/lib/plms/store";
-import { can, currency, downloadCsv } from "@/lib/plms/model";
+import { can, currency } from "@/lib/plms/model";
+import { date, downloadExcel, headingRow, money, text } from "@/lib/plms/export-excel";
 import { PageHeading, Person } from "./shell";
 import { PaymentForm } from "./forms";
 
@@ -17,22 +19,38 @@ export function Repayments() {
       .toLowerCase()
       .includes(search.toLowerCase());
   });
-  function exportData() {
-    downloadCsv("plms-repayments", [
-      ["Loan", "Customer", "Date", "Currency", "Amount", "Method", "Reference"],
-      ...filtered.map((r) => {
-        const l = store.loans.find((l) => l.id === r.loan_id);
-        return [
-          l?.reference ?? "",
-          store.customers.find((c) => c.id === l?.customer_id)?.name ?? "",
-          r.payment_date,
-          l?.currency_code ?? "",
-          r.amount,
-          r.method,
-          r.reference,
-        ];
-      }),
-    ]);
+  async function exportData() {
+    try {
+      await downloadExcel("Loan Manager - Repayments", {
+        name: "Repayments",
+        columnWidths: [14, 26, 14, 10, 14, 16, 20],
+        rows: [
+          headingRow([
+            "Loan",
+            "Customer",
+            "Date",
+            "Currency",
+            "Amount",
+            "Method",
+            "Reference",
+          ]),
+          ...filtered.map((r) => {
+            const l = store.loans.find((loan) => loan.id === r.loan_id);
+            return [
+              text(l?.reference),
+              text(store.customers.find((c) => c.id === l?.customer_id)?.name),
+              date(r.payment_date),
+              text(l?.currency_code),
+              money(r.amount),
+              text(r.method),
+              text(r.reference),
+            ];
+          }),
+        ],
+      });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not build the Excel file.");
+    }
   }
   return (
     <>
@@ -40,7 +58,7 @@ export function Repayments() {
         title="Repayments"
         description="Accurate collections. Clear balances. Complete payment history."
       >
-        <Button variant="outline" onClick={exportData}>
+        <Button variant="outline" onClick={() => { void exportData(); }}>
           <Download />
           Export
         </Button>

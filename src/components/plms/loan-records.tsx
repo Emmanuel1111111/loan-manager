@@ -4,20 +4,33 @@ import {
   Search,
   Download,
   ArrowUpRight,
-  Check,
   X,
   RotateCcw,
   Send,
   Wallet,
+  ClipboardCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
-import { can, currency, downloadCsv, terms, type Loan } from "@/lib/plms/model";
+import { can, currency, terms, type Loan } from "@/lib/plms/model";
+import {
+  amountHeading,
+  count,
+  date,
+  downloadExcel,
+  heading,
+  label,
+  money,
+  percent,
+  text,
+  title,
+} from "@/lib/plms/export-excel";
 import { PageHeading, Person, StatusBadge } from "./shell";
-import { LoanForm, PaymentForm } from "./forms";
+import { PaymentForm, MarketWomenLoanForm } from "./forms";
 import { DocumentsPanel } from "./documents";
+import { LoanApprovalDialog } from "./loan-approval-dialog";
 
 export function Loans({
   initialSearch = "",
@@ -29,10 +42,11 @@ export function Loans({
   const store = usePlms();
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState(initialStatus);
-  const [form, setForm] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
+  const [approvalId, setApprovalId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [marketWomenForm, setMarketWomenForm] = useState(false);
   const filtered = store.loans.filter(
     (l) =>
       (status === "All" || l.status === status) &&
@@ -52,26 +66,46 @@ export function Loans({
       setBusy(false);
     }
   }
-  function statement(loan: Loan) {
-    downloadCsv(`${loan.reference}-statement`, [
-      ["Loan", loan.reference],
-      ["Customer", store.customers.find((c) => c.id === loan.customer_id)?.name ?? ""],
-      ["Currency", loan.currency_code],
-      ["Principal", loan.principal],
-      [
-        loan.interest_method === "flat" ? "Flat interest (%)" : "Annual reducing-balance rate (%)",
-        loan.interest_rate,
-      ],
-      ["Repayment frequency", loan.repayment_frequency],
-      ["Total due", loan.total_due],
-      ["Total paid", loan.paid],
-      ["Balance", Math.round((loan.total_due - loan.paid) * 100) / 100],
-      [],
-      ["Payment date", `Amount (${loan.currency_code})`, "Method", "Reference"],
-      ...store.repayments
-        .filter((r) => r.loan_id === loan.id)
-        .map((r) => [r.payment_date, r.amount, r.method, r.reference]),
-    ]);
+  async function statement(loan: Loan) {
+    const customer = store.customers.find((c) => c.id === loan.customer_id)?.name ?? "";
+    const paid = store.repayments.filter((r) => r.loan_id === loan.id);
+
+    try {
+      await downloadExcel(`${loan.reference} statement`, {
+        name: "Statement",
+        columnWidths: [24, 18, 18, 22],
+        rows: [
+          [title(`Loan statement — ${loan.reference}`)],
+          [],
+          [label("Customer"), text(customer)],
+          [label("Loan reference"), text(loan.reference)],
+          [label("Currency"), text(loan.currency_code)],
+          [label("Principal"), money(loan.principal)],
+          [
+            label(
+              loan.interest_method === "flat"
+                ? "Flat interest (%)"
+                : "Annual reducing-balance rate (%)",
+            ),
+            percent(loan.interest_rate),
+          ],
+          [label("Repayment frequency"), text(loan.repayment_frequency)],
+          [label("Term (months)"), count(loan.months)],
+          [label("Disbursed"), date(loan.disbursed_at)],
+          [label("Status"), text(loan.status)],
+          [],
+          [label("Total due"), money(loan.total_due)],
+          [label("Total paid"), money(loan.paid)],
+          [label("Balance"), money(loan.total_due - loan.paid)],
+          [],
+          [heading("Payment date"), amountHeading("Amount", loan.currency_code), heading("Method"), heading("Reference")],
+          ...paid.map((r) => [date(r.payment_date), money(r.amount), text(r.method), text(r.reference)]),
+          ...(paid.length === 0 ? [[text("No repayments recorded yet.")]] : []),
+        ],
+      });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not build the statement.");
+    }
   }
   return (
     <>
@@ -80,9 +114,9 @@ export function Loans({
         description="Every application, every approval, every step forward."
       >
         {can(store.role, "loan") && (
-          <Button onClick={() => setForm(true)}>
+          <Button onClick={() => setMarketWomenForm(true)}>
             <Plus />
-            New loan
+            New loan application
           </Button>
         )}
       </PageHeading>
@@ -189,7 +223,7 @@ export function Loans({
           {filtered.length} loans · Amounts shown in each loan’s currency
         </div>
       </div>
-      <LoanForm open={form} onOpenChange={setForm} />
+      <MarketWomenLoanForm open={marketWomenForm} onOpenChange={setMarketWomenForm} />
       <Dialog
         open={!!detail}
         onOpenChange={(open) => {
@@ -253,9 +287,9 @@ export function Loans({
                     releaseRole: detail.release_role,
                   }) && (
                     <>
-                      <Button disabled={busy} onClick={() => transition(detail.id, "Approved")}>
-                        <Check />
-                        Approve
+                      <Button disabled={busy} onClick={() => setApprovalId(detail.id)}>
+                        <ClipboardCheck />
+                        Approve with verification
                       </Button>
                       <Button
                         disabled={busy}
@@ -302,16 +336,20 @@ export function Loans({
                     Record repayment
                   </Button>
                 )}
-                <Button variant="outline" onClick={() => statement(detail)}>
+                <Button variant="outline" onClick={() => {
+                  void statement(detail);
+                }}>
                   <Download />
                   Statement
                 </Button>
               </div>
-              <DocumentsPanel
-                kind="loan"
-                recordId={detail.id}
-                authenticated={store.authenticated}
-              />
+              {can(store.role, "documents") && (
+                <DocumentsPanel
+                  kind="loan"
+                  recordId={detail.id}
+                  authenticated={store.authenticated}
+                />
+              )}
               <h3 className="mt-3 text-sm">Repayment history</h3>
               {store.repayments
                 .filter((r) => r.loan_id === detail.id)
@@ -340,6 +378,13 @@ export function Loans({
           if (!open) setPaymentId(null);
         }}
         loanId={paymentId ?? ""}
+      />
+      <LoanApprovalDialog
+        loan={approvalId ? (store.loans.find((l) => l.id === approvalId) ?? null) : null}
+        open={!!approvalId}
+        onOpenChange={(open) => {
+          if (!open) setApprovalId(null);
+        }}
       />
     </>
   );

@@ -1,7 +1,7 @@
 import { stdin, stdout } from "node:process";
 import { emitKeypressEvents } from "node:readline";
 import { createInterface } from "node:readline/promises";
-import { database, hashPassword } from "../src/lib/plms/database.server";
+import { closeDatabase, database, hashPassword } from "../src/lib/plms/database.server";
 
 function readSecret(prompt: string): Promise<string> {
   if (!stdin.isTTY) throw new Error("Run this command in an interactive terminal.");
@@ -81,7 +81,8 @@ async function resetAdminPassword() {
     await sql.begin(async (transaction) => {
       const updated = await transaction<{ id: string }[]>`
         update plms.users
-        set role = 'admin', password_hash = ${hashPassword(password)}
+        set role = 'admin', password_hash = ${hashPassword(password)},
+            must_change_password = false, password_changed_at = now()
         where id = ${account.id}::uuid and role = ${account.role}
         returning id::text as id
       `;
@@ -94,7 +95,7 @@ async function resetAdminPassword() {
     stdout.write(`Password reset for ${email}. Sign in with the new password.\n`);
   } finally {
     prompt.close();
-    await sql.end();
+    await closeDatabase();
   }
 }
 

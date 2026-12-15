@@ -209,8 +209,9 @@ export function Settings() {
               </p>
               {!store.settings.emailConfigured && (
                 <p className="text-xs text-muted-foreground">
-                  Set RESEND_API_KEY on the server before onboarding staff. RESEND_FROM_EMAIL is
-                  optional.
+                  Set RESEND_API_KEY on the server before onboarding staff. RESEND_FROM_EMAIL
+                  must be a sender address on a domain you have verified with Resend, optionally
+                  with a display name in front of it. A name on its own is rejected at send time.
                 </p>
               )}
             </section>
@@ -233,30 +234,14 @@ export function Settings() {
                 />
                 Enable SMS notifications
               </label>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <label className="field sm:col-span-2">
-                  SMS webhook URL
-                  <input
-                    type="url"
-                    value={values.smsWebhookUrl}
-                    onChange={(event) => set("smsWebhookUrl", event.target.value)}
-                    placeholder="https://sms-provider.example/send"
-                    required={values.smsEnabled}
-                  />
-                </label>
-                <label className="field">
-                  Sender name
-                  <input
-                    value={values.smsSenderName}
-                    onChange={(event) => set("smsSenderName", event.target.value)}
-                    maxLength={32}
-                    required={values.smsEnabled}
-                  />
-                </label>
-              </div>
+              {/* The provider endpoint and sender id are server configuration, not editable
+                  settings. The webhook URL field that used to sit here let an administrator
+                  point the server at any address it would then send the API key to. */}
               <p className="text-xs text-muted-foreground">
-                Server API key:{" "}
-                {store.settings.smsApiKeyConfigured ? "Configured" : "Not configured"}
+                Provider: Arkesel —{" "}
+                {store.settings.smsApiKeyConfigured
+                  ? "configured on the server"
+                  : "not configured. Set ARKESEL_API_KEY and ARKESEL_SENDER_ID on the server."}
               </p>
             </section>
           )}

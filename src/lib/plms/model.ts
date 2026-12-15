@@ -3,9 +3,12 @@ export type Status =
   "Pending" | "Approved" | "Active" | "Completed" | "Overdue" | "Rejected" | "Returned";
 export type CurrencyCode = "GHS" | "USD" | "GBP";
 export type InterestMethod = "flat" | "reducing_balance";
-export type RepaymentFrequency = "monthly" | "biweekly" | "weekly";
+export type RepaymentFrequency = "daily" | "weekly" | "biweekly" | "monthly";
 export type ApprovalRole = "loan_manager" | "management";
 export type ReleaseRole = "accounts_officer" | "management";
+export type MaritalStatus = "Single" | "Married" | "Widowed";
+export type StallOwnership = "Own" | "Rent";
+export type GuarantorRelationship = "Fellow Trader" | "Family" | "Friend";
 
 export interface Customer {
   id: string;
@@ -14,6 +17,43 @@ export interface Customer {
   phone: string;
   identification: string;
   address: string;
+  created_at: string;
+  // Market Women specific fields
+  nickname?: string;
+  date_of_birth?: string;
+  ghana_card_no?: string;
+  digital_address?: string;
+  marital_status?: MaritalStatus;
+  dependants_count?: number;
+}
+
+export interface MarketProfile {
+  customer_id: string;
+  market_name: string;
+  stall_number?: string;
+  stall_location?: string;
+  products_sold: string;
+  years_in_market?: number;
+  stall_ownership?: StallOwnership;
+  market_days?: string;
+  daily_sales?: number;
+  weekly_sales?: number;
+  weekly_profit?: number;
+  has_other_business: boolean;
+  other_business_details?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Guarantor {
+  id: string;
+  loan_id: string;
+  full_name: string;
+  market_stall_no?: string;
+  phone: string;
+  relationship: GuarantorRelationship;
+  signature_data?: string;
+  is_primary: boolean;
   created_at: string;
 }
 
@@ -35,6 +75,32 @@ export interface Loan {
   purpose: string;
   disbursed_at: string | null;
   created_at: string;
+  // Market Women extended fields
+  term_weeks?: number;
+  weekly_repayment_amount?: number;
+  previous_loan?: boolean;
+  previous_loan_source?: string;
+  previous_loan_completed?: boolean;
+  applicant_declaration?: boolean;
+  declaration_date?: string;
+  // Signature and thumbprint images are not carried in list payloads — they were being sent as
+  // base64 for every loan on every page view. These flags say whether one exists; fetch the
+  // image itself per loan with getLoanSignaturesFn.
+  has_applicant_signature?: boolean;
+  has_officer_signature?: boolean;
+  applicant_signature_data?: string;
+  // Officer approval fields (filled by loan manager during approval)
+  officer_name?: string;
+  officer_visit_date?: string;
+  business_verified?: boolean;
+  approved_amount?: number;
+  approved_weekly_repayment?: number;
+  officer_signature_data?: string;
+  approval_date?: string;
+  // Relations
+  guarantors?: Guarantor[];
+  customer?: Customer;
+  market_profile?: MarketProfile;
 }
 
 export interface Repayment {
@@ -84,6 +150,64 @@ export const DEFAULT_WORKSPACE_SETTINGS: WorkspaceSettings = {
   emailConfigured: false,
 };
 
+// One predicate per union, shared by every validator. Three hand-written copies had already
+// drifted: the settings validator omitted "daily", so saving daily repayment settings failed
+// with a message that named no field.
+export const ROLES = [
+  "admin",
+  "loan_officer",
+  "loan_manager",
+  "accounts_officer",
+  "management",
+] as const;
+export const STATUSES = [
+  "Pending",
+  "Approved",
+  "Active",
+  "Completed",
+  "Overdue",
+  "Rejected",
+  "Returned",
+] as const;
+export const CURRENCY_CODES = ["GHS", "USD", "GBP"] as const;
+export const INTEREST_METHODS = ["flat", "reducing_balance"] as const;
+export const REPAYMENT_FREQUENCIES = ["daily", "weekly", "biweekly", "monthly"] as const;
+export const APPROVAL_ROLES = ["loan_manager", "management"] as const;
+export const RELEASE_ROLES = ["accounts_officer", "management"] as const;
+export const MARITAL_STATUSES = ["Single", "Married", "Widowed"] as const;
+export const STALL_OWNERSHIPS = ["Own", "Rent"] as const;
+export const GUARANTOR_RELATIONSHIPS = ["Fellow Trader", "Family", "Friend"] as const;
+
+function isMember<T extends string>(allowed: readonly T[], value: unknown): value is T {
+  return typeof value === "string" && allowed.some((entry) => entry === value);
+}
+
+export const isRoleValue = (value: unknown): value is Role => isMember(ROLES, value);
+export const isStatus = (value: unknown): value is Status => isMember(STATUSES, value);
+export const isCurrencyCode = (value: unknown): value is CurrencyCode =>
+  isMember(CURRENCY_CODES, value);
+export const isInterestMethod = (value: unknown): value is InterestMethod =>
+  isMember(INTEREST_METHODS, value);
+export const isRepaymentFrequency = (value: unknown): value is RepaymentFrequency =>
+  isMember(REPAYMENT_FREQUENCIES, value);
+export const isApprovalRole = (value: unknown): value is ApprovalRole =>
+  isMember(APPROVAL_ROLES, value);
+export const isReleaseRole = (value: unknown): value is ReleaseRole =>
+  isMember(RELEASE_ROLES, value);
+export const isMaritalStatus = (value: unknown): value is MaritalStatus =>
+  isMember(MARITAL_STATUSES, value);
+export const isStallOwnership = (value: unknown): value is StallOwnership =>
+  isMember(STALL_OWNERSHIPS, value);
+export const isGuarantorRelationship = (value: unknown): value is GuarantorRelationship =>
+  isMember(GUARANTOR_RELATIONSHIPS, value);
+
+/** A calendar date in YYYY-MM-DD form that names a real day. */
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 export const roleNames: Record<Role, string> = {
   admin: "Administrator",
   loan_officer: "Loan officer",
@@ -119,6 +243,7 @@ export function currencyTotals(
 }
 
 export function periodsInTerm(months: number, frequency: RepaymentFrequency) {
+  if (frequency === "daily") return Math.ceil((months * 260) / 12); // ~22 working days per month
   if (frequency === "weekly") return Math.ceil((months * 52) / 12);
   if (frequency === "biweekly") return Math.ceil((months * 26) / 12);
   return months;
@@ -141,7 +266,7 @@ export function terms(
     months < 1 ||
     months > 120 ||
     !["flat", "reducing_balance"].includes(method) ||
-    !["monthly", "biweekly", "weekly"].includes(frequency)
+    !["daily", "weekly", "biweekly", "monthly"].includes(frequency)
   )
     throw new Error("Enter valid loan terms.");
 
@@ -156,7 +281,7 @@ export function terms(
     };
   }
 
-  const periodsPerYear = frequency === "weekly" ? 52 : frequency === "biweekly" ? 26 : 12;
+  const periodsPerYear = frequency === "daily" ? 260 : frequency === "weekly" ? 52 : frequency === "biweekly" ? 26 : 12;
   const periodicRate = rate / 100 / periodsPerYear;
   const rawInstalment =
     periodicRate === 0
@@ -174,10 +299,21 @@ export function terms(
 
 export function can(
   role: Role | null,
-  action: "customer" | "loan" | "approve" | "release" | "payment" | "users",
+  action:
+    | "customer"
+    | "loan"
+    | "approve"
+    | "release"
+    | "payment"
+    | "users"
+    // Scanned identity papers and passport photos. Mirrors the server-side check in
+    // documents.functions.ts and customer-photo.functions.ts, so the UI does not offer a panel
+    // the server will refuse.
+    | "documents",
   workflow?: Pick<WorkspaceSettings, "approvalRole" | "releaseRole">,
 ) {
   if (role === "admin") return true;
+  if (action === "documents") return role === "loan_officer" || role === "loan_manager";
   if (action === "customer" || action === "loan") return role === "loan_officer";
   if (action === "approve") return role === (workflow?.approvalRole ?? "loan_manager");
   if (action === "release") return role === (workflow?.releaseRole ?? "accounts_officer");
@@ -210,31 +346,16 @@ export function effectiveStatus(loan: Loan, today: string): Status {
   } else {
     const todayDate = new Date(`${today}T00:00:00Z`);
     const elapsedDays = Math.floor((todayDate.getTime() - start.getTime()) / 86_400_000);
-    const daysPerPeriod = loan.repayment_frequency === "weekly" ? 7 : 14;
+    const daysPerPeriod =
+      loan.repayment_frequency === "daily"
+        ? 1
+        : loan.repayment_frequency === "weekly"
+        ? 7
+        : 14;
     elapsedPeriods = Math.max(0, Math.floor(elapsedDays / daysPerPeriod));
   }
   const periods = periodsInTerm(loan.months, loan.repayment_frequency);
   const due =
     Math.round(((loan.total_due * Math.min(elapsedPeriods, periods)) / periods) * 100) / 100;
   return loan.paid + 0.005 < due ? "Overdue" : loan.status;
-}
-
-export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = rows
-    .map((row) =>
-      row
-        .map((cell) => {
-          const value = String(cell);
-          const safe = /^[=+@\-\t\r]/.test(value) ? `'${value}` : value;
-          return `"${safe.replaceAll('"', '""')}"`;
-        })
-        .join(","),
-    )
-    .join("\r\n");
-  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${name}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
 }
