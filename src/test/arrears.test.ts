@@ -96,3 +96,43 @@ describe("arrears", () => {
     expect(ARREARS_GRACE_DAYS).toBeGreaterThan(0);
   });
 });
+
+describe("arrears anchor", () => {
+  // Collection rarely starts the day money is released. Counting from disbursement made a
+  // borrower who was paying on their real cycle look behind from the very first week.
+  it("counts from the first repayment, not from disbursement", () => {
+    // Disbursed on the 10th, first collection on the 17th: a week later they owe one instalment.
+    const paying = loan({ first_repayment_date: "2026-12-17" });
+    expect(instalmentsDue(paying, "2026-12-27")).toBe(1);
+    // Measured from disbursement the same date would already be two instalments in.
+    expect(instalmentsDue(loan(), "2026-12-27")).toBe(2);
+  });
+
+  it("gives the borrower the grace period from their own first payment", () => {
+    const paying = loan({ first_repayment_date: "2026-12-17" });
+    expect(instalmentsDue(paying, "2026-12-24")).toBe(0); // due date itself
+    expect(instalmentsDue(paying, "2026-12-26")).toBe(0); // inside grace
+    expect(instalmentsDue(paying, "2026-12-27")).toBe(1); // grace spent
+  });
+
+  // The load-bearing fallback: anchoring only to the first repayment would mean a borrower who
+  // never pays anything could never be flagged.
+  it("still catches a borrower who has never repaid at all", () => {
+    // No anchor at all: loan() does not set one, which is the state before any repayment.
+    const silent = loan({ paid: 0 });
+    expect(instalmentsDue(silent, "2027-02-18")).toBe(9);
+    expect(effectiveStatus(silent, "2027-02-18")).toBe("Overdue");
+  });
+
+  it("does not let a late first payment push the loan past its own term", () => {
+    const late = loan({ first_repayment_date: "2027-01-10" });
+    const periods = periodsInTerm(6, "weekly");
+    expect(instalmentsDue(late, "2030-01-01")).toBe(periods);
+    expect(amountDueBy(late, "2030-01-01")).toBe(11000);
+  });
+
+  it("ignores an unparseable anchor rather than owing nothing forever", () => {
+    const broken = loan({ first_repayment_date: "not-a-date" });
+    expect(instalmentsDue(broken, "2027-02-18")).toBe(9); // falls back to disbursement
+  });
+});

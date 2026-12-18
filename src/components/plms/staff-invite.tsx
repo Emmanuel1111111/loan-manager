@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { roleNames, isRoleValue, ROLES, type Role } from "@/lib/plms/model";
@@ -86,7 +86,21 @@ async function copyToClipboard(link: string, field: HTMLTextAreaElement | null) 
  */
 export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: () => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | null>(null);
+
+  // This panel sits above the staff table, so a link generated from a row further down appeared
+  // off-screen: nothing seemed to happen, and the administrator pasted whatever was already in
+  // their clipboard. Bring it into view and select it, so Cmd+C works immediately even if the
+  // copy button cannot reach the clipboard API.
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    setCopied(null);
+    element.scrollIntoView({ block: "center" });
+    element.focus();
+    element.select();
+  }, [link]);
+
   return (
     <div className="mt-4 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
       <p className="text-xs font-medium">Invitation link — send this to the staff member</p>
@@ -119,7 +133,7 @@ export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: (
             void copyToClipboard(link, field.current).then(setCopied);
           }}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied === true ? "Copied" : "Copy"}
         </Button>
         <Button type="button" size="sm" variant="outline" asChild>
           {/* Opening it is the quickest way to confirm the link is whole and reaches the right
@@ -133,6 +147,17 @@ export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: (
           Done
         </Button>
       </div>
+      {copied === false && (
+        <p role="alert" className="mt-2 text-xs font-medium text-destructive">
+          Nothing was copied — your browser blocked it. The link above is already selected: press
+          Ctrl+C, or Cmd+C on a Mac.
+        </p>
+      )}
+      {copied === true && (
+        <p className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          Copied. Paste it somewhere and check it starts with {linkOrigin(link) ?? "your site"}.
+        </p>
+      )}
       <p className="mt-2 text-xs text-muted-foreground">
         Anyone holding this link can set the account password, so send it directly to the staff
         member and not to a group. It can be used once and expires in 7 days. A whole link is{" "}

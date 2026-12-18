@@ -78,6 +78,7 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
         approved_weekly_repayment: number | null;
         has_officer_signature: boolean;
         approval_date: string | null;
+        first_repayment_date: string | null;
         return_reason: string | null;
         returned_at: string | null;
         returned_by_email: string | null;
@@ -94,7 +95,11 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
              approved_amount::float8, approved_weekly_repayment::float8,
              (officer_signature_data is not null) as has_officer_signature,
              approval_date::text,
-             ret.return_reason, ret.returned_at, ret.returned_by_email
+             ret.return_reason, ret.returned_at, ret.returned_by_email,
+             -- Anchors the arrears schedule. A scalar subquery rather than a join, so it adds
+             -- no rows and no ambiguity to the unqualified column list above.
+             (select min(r.payment_date)::text
+                from plms.repayments r where r.loan_id = plms.loans.id) as first_repayment_date
       from plms.loans
       -- A lateral, not a pair of joins: plms.loan_returns and plms.users both carry id and
       -- created_at columns, so joining them made every unqualified name in the list above
@@ -164,6 +169,9 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
         approved_weekly_repayment: row.approved_weekly_repayment,
       }),
       ...(row.approval_date != null && { approval_date: row.approval_date }),
+      ...(row.first_repayment_date != null && {
+        first_repayment_date: row.first_repayment_date,
+      }),
       ...(row.return_reason != null && { return_reason: row.return_reason }),
       ...(row.returned_at != null && { returned_at: row.returned_at }),
       ...(row.returned_by_email != null && { returned_by_email: row.returned_by_email }),

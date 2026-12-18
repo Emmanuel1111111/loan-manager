@@ -5,8 +5,10 @@
  * background was lifted to white and the surrounding margin trimmed. Width and height are set
  * on the element so the surrounding layout does not jump while the file loads.
  *
- * The artwork carries its own white background, which is why it sits in a white panel on the
- * dark sidebar rather than floating on it.
+ * The background is a real alpha channel, not white pixels: the black field from the original
+ * photo was flood-filled from the corners, so dark outlines inside the artwork keep their
+ * colour instead of being punched out with it. The logo therefore takes on whatever surface it
+ * is placed on.
  */
 export function BrandLogo({ className = "" }: { className?: string }) {
   return (
@@ -15,7 +17,7 @@ export function BrandLogo({ className = "" }: { className?: string }) {
       alt="Yorkay78 Holdings Ghana Limited — micro credit company"
       width={840}
       height={350}
-      className={`block h-auto w-full bg-white ${className}`}
+      className={`block h-auto w-full bg-transparent ${className}`}
     />
   );
 }

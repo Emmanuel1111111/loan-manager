@@ -91,6 +91,9 @@ export interface Loan {
   applicant_signature_data?: string;
   // The open return, when status is 'Returned': why it came back, and from whom. Absent once
   // the officer resubmits, because the return is then resolved.
+  // The date the borrower first repaid, which anchors the arrears schedule. Absent until they
+  // pay something, and then the loan is measured from disbursement instead.
+  first_repayment_date?: string;
   return_reason?: string;
   returned_at?: string;
   returned_by_email?: string;
@@ -365,24 +368,46 @@ function addMonthsUtc(from: Date, months: number) {
  * Instalment n falls due n periods after disbursement, so a loan disbursed today owes nothing
  * today: the first payment is due at the end of the first period, not at the start of it.
  */
-export function instalmentsDue(loan: Loan, today: string): number {
-  if (!loan.disbursed_at) return 0;
-  const start = Date.parse(`${loan.disbursed_at}T00:00:00Z`);
-  const cutoff = Date.parse(`${today}T00:00:00Z`) - ARREARS_GRACE_DAYS * 86_400_000;
-  if (!Number.isFinite(start) || !Number.isFinite(cutoff) || cutoff < start) return 0;
-
-  const periods = periodsInTerm(loan.months, loan.repayment_frequency);
+/** Whole repayment periods between two instants, capped, respecting the loan's rhythm. */
+function periodsBetween(startMs: number, cutoffMs: number, loan: Loan, cap: number): number {
+  if (!Number.isFinite(startMs) || !Number.isFinite(cutoffMs) || cutoffMs < startMs) return 0;
   if (loan.repayment_frequency === "monthly") {
     let passed = 0;
-    while (passed < periods && addMonthsUtc(new Date(start), passed + 1).getTime() <= cutoff)
+    while (passed < cap && addMonthsUtc(new Date(startMs), passed + 1).getTime() <= cutoffMs)
       passed += 1;
     return passed;
   }
-
   const daysPerPeriod =
     loan.repayment_frequency === "daily" ? 1 : loan.repayment_frequency === "weekly" ? 7 : 14;
-  const elapsed = Math.floor((cutoff - start) / 86_400_000);
-  return Math.max(0, Math.min(periods, Math.floor(elapsed / daysPerPeriod)));
+  const elapsed = Math.floor((cutoffMs - startMs) / 86_400_000);
+  return Math.max(0, Math.min(cap, Math.floor(elapsed / daysPerPeriod)));
+}
+
+/**
+ * How many instalments are past due, counting only those whose date cleared the grace period.
+ *
+ * The schedule is anchored to the first recorded repayment, not to disbursement: collection
+ * rarely begins the day money is released, and counting from release made a borrower who was
+ * paying on their actual cycle look behind from the start.
+ *
+ * When nothing has been repaid there is no anchor, so it falls back to the disbursement date.
+ * That fallback is deliberate and load-bearing — anchoring only to the first repayment would
+ * mean a borrower who never pays a single cedi could never be flagged, which is precisely the
+ * borrower arrears reporting exists to surface.
+ */
+export function instalmentsDue(loan: Loan, today: string): number {
+  if (!loan.disbursed_at) return 0;
+  const cutoff = Date.parse(`${today}T00:00:00Z`) - ARREARS_GRACE_DAYS * 86_400_000;
+  const periods = periodsInTerm(loan.months, loan.repayment_frequency);
+
+  const firstRepayment = loan.first_repayment_date
+    ? Date.parse(`${loan.first_repayment_date}T00:00:00Z`)
+    : Number.NaN;
+  const anchor = Number.isFinite(firstRepayment)
+    ? firstRepayment
+    : Date.parse(`${loan.disbursed_at}T00:00:00Z`);
+
+  return periodsBetween(anchor, cutoff, loan, periods);
 }
 
 /** What the borrower should have repaid by today, to the pesewa. */
