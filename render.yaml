@@ -19,7 +19,11 @@ services:
     # so the two sit near each other.
     region: frankfurt
     branch: main
-    buildCommand: bun install && bun run build
+    # No rootDir: package.json, vite.config.ts and the lockfile all sit at the repository root.
+    # Pointing this at a subdirectory makes Render look for package.json there and fail.
+    # --frozen-lockfile so a deploy installs exactly what bun.lock pins and fails loudly if
+    # package.json and the lockfile have drifted, rather than silently resolving new versions.
+    buildCommand: bun install --frozen-lockfile && bun run build
     startCommand: bun run start
     # `/` redirects to /auth for a signed-out visitor, and Render treats a 307 as unhealthy.
     # /auth itself renders the sign-in page with a 200 and touches no database.
@@ -34,6 +38,11 @@ services:
       # unbounded range resolves to the newest Node release.
       - key: NODE_VERSION
         value: 22.18.0
+      # Without this the server listens on IPv6 `::` only, because Nitro passes
+      # `hostname: process.env.HOST` straight through and srvx leaves it undefined. Render scans
+      # 0.0.0.0 over IPv4, finds nothing, and fails the deploy with "no open ports detected".
+      - key: HOST
+        value: 0.0.0.0
       # Secrets are entered in the dashboard, never committed. `sync: false` stops Render
       # prompting for them on every blueprint sync and keeps them out of this file.
       - key: DATABASE_URL

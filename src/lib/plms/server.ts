@@ -77,6 +77,9 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
         approved_weekly_repayment: number | null;
         has_officer_signature: boolean;
         approval_date: string | null;
+        return_reason: string | null;
+        returned_at: string | null;
+        returned_by_email: string | null;
       }[]
     >`
       select id::text, reference, customer_id::text, principal::float8, interest_rate::float8,
@@ -89,9 +92,15 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
              declaration_date::text, officer_name, officer_visit_date::text, business_verified,
              approved_amount::float8, approved_weekly_repayment::float8,
              (officer_signature_data is not null) as has_officer_signature,
-             approval_date::text
+             approval_date::text,
+             r.reason as return_reason, r.created_at::text as returned_at,
+             ru.email as returned_by_email
       from plms.loans
-      order by created_at desc
+      -- At most one open return per loan, enforced by a partial unique index, so this join
+      -- cannot multiply rows.
+      left join plms.loan_returns r on r.loan_id = plms.loans.id and r.resolved_at is null
+      left join plms.users ru on ru.id = r.returned_by
+      order by plms.loans.created_at desc
     `,
     sql<Repayment[]>`
       select id::text, loan_id::text, amount::float8, payment_date::text, method, reference,
@@ -145,6 +154,9 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
         approved_weekly_repayment: row.approved_weekly_repayment,
       }),
       ...(row.approval_date != null && { approval_date: row.approval_date }),
+      ...(row.return_reason != null && { return_reason: row.return_reason }),
+      ...(row.returned_at != null && { returned_at: row.returned_at }),
+      ...(row.returned_by_email != null && { returned_by_email: row.returned_by_email }),
     };
     // Arrears are derived here, against the server's own date, so exports and future reports
     // agree with the screen. It used to be computed only in the browser.

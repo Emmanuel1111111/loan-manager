@@ -1,13 +1,11 @@
+import { BrandLogo } from "@/components/plms/brand";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { KeyRound, Landmark, ShieldAlert } from "lucide-react";
+import { KeyRound, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  checkInvitationFn,
-  setPasswordWithTokenFn,
-} from "@/lib/plms/set-password.functions";
+import { checkInvitationFn, setPasswordWithTokenFn } from "@/lib/plms/set-password.functions";
 
 export const Route = createFileRoute("/set-password")({
   // No guard: this is how a new staff member gets in for the first time. The token in the
@@ -78,17 +76,7 @@ function Page() {
     <main className="auth-layout">
       <div className="w-full max-w-[410px]">
         <div className="auth-form relative space-y-5 rounded-2xl border border-white/50 bg-card/95 p-7 shadow-2xl backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-primary text-primary-foreground">
-              <Landmark size={22} />
-            </span>
-            <div>
-              <p className="text-lg font-semibold tracking-tight">Loan Manager</p>
-              <p className="text-[10px] tracking-[0.16em] text-muted-foreground">
-                PRIVATE LOAN MANAGEMENT
-              </p>
-            </div>
-          </div>
+          <BrandLogo className="mx-auto max-w-[260px] rounded-lg" />
 
           {invitation === null && (
             <p className="text-sm text-muted-foreground">Checking your invitation…</p>
@@ -99,9 +87,8 @@ function Page() {
               <div className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
                 <ShieldAlert className="mt-0.5 shrink-0 text-amber-600" size={18} />
                 <p className="text-sm">
-                  This invitation link is no longer valid. It may have expired, already been
-                  used, or been replaced by a newer one. Ask your administrator to send a new
-                  invitation.
+                  This invitation link is no longer valid. It may have expired, already been used,
+                  or been replaced by a newer one. Ask your administrator to send a new invitation.
                 </p>
               </div>
               <Button variant="outline" className="w-full" asChild>

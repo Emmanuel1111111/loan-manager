@@ -9,28 +9,19 @@ import {
   Send,
   Wallet,
   ClipboardCheck,
+  Pencil,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
 import { can, currency, terms, type Loan } from "@/lib/plms/model";
-import {
-  amountHeading,
-  count,
-  date,
-  downloadExcel,
-  heading,
-  label,
-  money,
-  percent,
-  text,
-  title,
-} from "@/lib/plms/export-excel";
+import { downloadLoanStatement } from "@/lib/plms/loan-statement";
 import { PageHeading, Person, StatusBadge } from "./shell";
 import { PaymentForm, MarketWomenLoanForm } from "./forms";
 import { DocumentsPanel } from "./documents";
 import { LoanApprovalDialog } from "./loan-approval-dialog";
+import { LoanReturnDialogs, ReturnNotice } from "./loan-return";
 
 export function Loans({
   initialSearch = "",
@@ -45,6 +36,8 @@ export function Loans({
   const [detailId, setDetailId] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
+  const [returnId, setReturnId] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [marketWomenForm, setMarketWomenForm] = useState(false);
   const filtered = store.loans.filter(
@@ -55,54 +48,32 @@ export function Loans({
         .includes(search.toLowerCase()),
   );
   const detail = store.loans.find((l) => l.id === detailId);
+  const returningLoan = store.loans.find((l) => l.id === returnId);
+  const editingLoan = store.loans.find((l) => l.id === editId);
   async function transition(id: string, next: string) {
+    await act(
+      () => store.transition(id, next),
+      next === "Active" ? "Loan disbursed" : `Application ${next.toLowerCase()}`,
+    );
+  }
+  /** Wraps a loan action in the shared busy flag and error toast. */
+  async function act(work: () => Promise<void>, done: string) {
     setBusy(true);
     try {
-      await store.transition(id, next);
-      toast.success(next === "Active" ? "Loan disbursed" : `Application ${next.toLowerCase()}`);
+      await work();
+      toast.success(done);
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unable to update loan");
+      return false;
     } finally {
       setBusy(false);
     }
   }
   async function statement(loan: Loan) {
     const customer = store.customers.find((c) => c.id === loan.customer_id)?.name ?? "";
-    const paid = store.repayments.filter((r) => r.loan_id === loan.id);
-
     try {
-      await downloadExcel(`${loan.reference} statement`, {
-        name: "Statement",
-        columnWidths: [24, 18, 18, 22],
-        rows: [
-          [title(`Loan statement — ${loan.reference}`)],
-          [],
-          [label("Customer"), text(customer)],
-          [label("Loan reference"), text(loan.reference)],
-          [label("Currency"), text(loan.currency_code)],
-          [label("Principal"), money(loan.principal)],
-          [
-            label(
-              loan.interest_method === "flat"
-                ? "Flat interest (%)"
-                : "Annual reducing-balance rate (%)",
-            ),
-            percent(loan.interest_rate),
-          ],
-          [label("Repayment frequency"), text(loan.repayment_frequency)],
-          [label("Term (months)"), count(loan.months)],
-          [label("Disbursed"), date(loan.disbursed_at)],
-          [label("Status"), text(loan.status)],
-          [],
-          [label("Total due"), money(loan.total_due)],
-          [label("Total paid"), money(loan.paid)],
-          [label("Balance"), money(loan.total_due - loan.paid)],
-          [],
-          [heading("Payment date"), amountHeading("Amount", loan.currency_code), heading("Method"), heading("Reference")],
-          ...paid.map((r) => [date(r.payment_date), money(r.amount), text(r.method), text(r.reference)]),
-          ...(paid.length === 0 ? [[text("No repayments recorded yet.")]] : []),
-        ],
-      });
+      await downloadLoanStatement(loan, customer, store.repayments);
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : "Could not build the statement.");
     }
@@ -280,6 +251,7 @@ export function Loans({
                   </div>
                 ))}
               </dl>
+              {detail.status === "Returned" && <ReturnNotice loan={detail} />}
               <div className="flex flex-wrap gap-2">
                 {detail.status === "Pending" &&
                   can(store.role, "approve", {
@@ -294,7 +266,9 @@ export function Loans({
                       <Button
                         disabled={busy}
                         variant="outline"
-                        onClick={() => transition(detail.id, "Returned")}
+                        onClick={() => {
+                          setReturnId(detail.id);
+                        }}
                       >
                         <RotateCcw />
                         Return
@@ -320,10 +294,27 @@ export function Loans({
                     </Button>
                   )}
                 {detail.status === "Returned" && can(store.role, "loan") && (
-                  <Button disabled={busy} onClick={() => transition(detail.id, "Pending")}>
-                    <Send />
-                    Resubmit for review
-                  </Button>
+                  <>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        setEditId(detail.id);
+                      }}
+                    >
+                      <Pencil />
+                      Edit loan
+                    </Button>
+                    <Button
+                      disabled={busy}
+                      onClick={() => {
+                        void act(() => store.resubmitLoan(detail.id), "Sent back for review");
+                      }}
+                    >
+                      <Send />
+                      Resubmit for review
+                    </Button>
+                  </>
                 )}
                 {["Active", "Overdue"].includes(detail.status) && can(store.role, "payment") && (
                   <Button
@@ -336,9 +327,12 @@ export function Loans({
                     Record repayment
                   </Button>
                 )}
-                <Button variant="outline" onClick={() => {
-                  void statement(detail);
-                }}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    void statement(detail);
+                  }}
+                >
                   <Download />
                   Statement
                 </Button>
@@ -378,6 +372,23 @@ export function Loans({
           if (!open) setPaymentId(null);
         }}
         loanId={paymentId ?? ""}
+      />
+      <LoanReturnDialogs
+        returningLoan={returningLoan}
+        editingLoan={editingLoan}
+        busy={busy}
+        onCloseReturn={() => {
+          setReturnId(null);
+        }}
+        onCloseEdit={() => {
+          setEditId(null);
+        }}
+        onReturn={async (loan, reason) => {
+          const ok = await act(() => store.returnLoan(loan.id, reason), "Returned to the officer");
+          if (ok) setDetailId(null);
+          return ok;
+        }}
+        onSave={(edit) => act(() => store.updateReturnedLoan(edit), "Corrections saved")}
       />
       <LoanApprovalDialog
         loan={approvalId ? (store.loans.find((l) => l.id === approvalId) ?? null) : null}

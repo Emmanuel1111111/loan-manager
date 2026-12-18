@@ -14,7 +14,10 @@ import {
 } from "./model";
 import { readWorkspaceSettings } from "./settings.server";
 
-const TRANSITION_STATUSES = ["Approved", "Rejected", "Returned", "Active", "Pending"] as const;
+// 'Returned' and 'Pending' are deliberately absent: returning a loan requires a reason and
+// resubmitting one closes that reason, so both go through loan-returns.functions.ts. Leaving
+// them here left a path to Returned with nothing recorded about why.
+const TRANSITION_STATUSES = ["Approved", "Rejected", "Active"] as const;
 
 /** Money is rounded to the pesewa before it reaches SQL, so numeric(14,2) never sees drift. */
 function money(value: number) {
@@ -302,17 +305,14 @@ export const transitionLoanFn = createServerFn({ method: "POST" })
       const loan = rows[0];
       if (!loan) throw new Error("Loan not found");
 
-      const approvalTransition = ["Approved", "Rejected", "Returned"].includes(data.status);
+      const approvalTransition = ["Approved", "Rejected"].includes(data.status);
       const allowed =
         (approvalTransition &&
           loan.status === "Pending" &&
           (user.role === "admin" || user.role === loan.approval_role)) ||
         (data.status === "Active" &&
           loan.status === "Approved" &&
-          (user.role === "admin" || user.role === loan.release_role)) ||
-        (data.status === "Pending" &&
-          loan.status === "Returned" &&
-          ["admin", "loan_officer"].includes(user.role));
+          (user.role === "admin" || user.role === loan.release_role));
       if (!allowed) throw new Error("Access required for this loan transition");
 
       // Funds are released against an approved figure. Approving through this endpoint skips
