@@ -8,6 +8,7 @@ import {
   MAX_CUSTOMER_PHOTO_BYTES,
 } from "./document-validation";
 import { sendText } from "./sms.server";
+import { customerRegisteredMessage } from "./sms-messages";
 import { database, recordActivity, requireUser } from "./database.server";
 
 // Authentication and session handling live in auth.functions.ts; they are re-exported here
@@ -290,11 +291,7 @@ export const addCustomerFn = createServerFn({ method: "POST" })
     // outage must not make a successful registration look like a failure.
     const notified = data.id
       ? { delivered: true, message: "" }
-      : await sendText(
-          data.phone,
-          `Welcome to Loan Manager, ${data.name}. Your customer account has been registered.`,
-          customerId,
-        );
+      : await sendText(data.phone, customerRegisteredMessage(data.name), customerId);
     return { ok: true, id: customerId, notification: notified };
   });
 

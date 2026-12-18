@@ -78,19 +78,24 @@ export const signupAdminFn = createServerFn({ method: "POST" })
 export const loginFn = createServerFn({ method: "POST" })
   .validator((data: unknown) => credentials.parse(data))
   .handler(async ({ data }) => {
-   
     await assertLoginAllowed(data.email);
 
     const sql = database();
-    const rows = await sql<{ id: string; email: string; password_hash: string; role: string }[]>`
-      select id::text as id, email, password_hash, role from plms.users where email = ${data.email}
+    const rows = await sql<
+      { id: string; email: string; password_hash: string; role: string; deactivated: boolean }[]
+    >`
+      select id::text as id, email, password_hash, role,
+             (deactivated_at is not null) as deactivated
+      from plms.users where email = ${data.email}
     `;
     const user = rows[0];
     const result = user
       ? verifyPassword(data.password, user.password_hash)
       : { valid: false, needsRehash: false };
 
-    if (!user || !result.valid) {
+    // A deactivated account is treated exactly like a wrong password, so this endpoint cannot
+    // be used to work out which addresses still belong to staff.
+    if (!user || !result.valid || user.deactivated) {
       await recordLoginFailure(data.email);
       throw new Error("Invalid email or password");
     }

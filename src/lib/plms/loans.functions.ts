@@ -1,13 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { database, recordActivity, requireUser } from "./database.server";
+import { sendText } from "./sms.server";
+import { loanDisbursedMessage } from "./sms-messages";
 import {
+  periodsInTerm,
   terms,
   isCalendarDate,
   isGuarantorRelationship,
   isRepaymentFrequency,
   GUARANTOR_RELATIONSHIPS,
   REPAYMENT_FREQUENCIES,
+  type CurrencyCode,
   type InterestMethod,
   type RepaymentFrequency,
   type Status,
@@ -335,7 +339,49 @@ export const transitionLoanFn = createServerFn({ method: "POST" })
         data.id,
       );
     });
-    return { ok: true };
+
+    // Notification happens after the commit, never inside it: the money has been released, and
+    // a provider outage must not roll that back or make it look like it failed. sendText
+    // already swallows delivery errors and records them in plms.sms_log.
+    if (data.status !== "Active")
+      return { ok: true, notification: { delivered: false, message: "" } };
+
+    const sql2 = database();
+    const rows = await sql2<
+      {
+        reference: string;
+        name: string;
+        phone: string;
+        currency_code: CurrencyCode;
+        repayment_frequency: RepaymentFrequency;
+        months: number;
+        total_due: number;
+        released: number;
+      }[]
+    >`
+      select l.reference, c.name, c.phone, l.currency_code, l.repayment_frequency, l.months,
+             l.total_due::float8 as total_due,
+             coalesce(l.approved_amount, l.principal)::float8 as released
+      from plms.loans l join plms.customers c on c.id = l.customer_id
+      where l.id = ${data.id}::uuid
+    `;
+    const loan = rows[0];
+    if (!loan?.phone) return { ok: true, notification: { delivered: false, message: "" } };
+
+    const periodCount = periodsInTerm(loan.months, loan.repayment_frequency);
+    const notification = await sendText(
+      loan.phone,
+      loanDisbursedMessage({
+        name: loan.name,
+        reference: loan.reference,
+        amount: loan.released,
+        currencyCode: loan.currency_code,
+        instalment: Math.round((loan.total_due / periodCount) * 100) / 100,
+        periodCount,
+        frequency: loan.repayment_frequency,
+      }),
+    );
+    return { ok: true, notification };
   });
 // Recording a repayment lives in repayments.functions.ts; re-exported because the store
 // imports it from this module.

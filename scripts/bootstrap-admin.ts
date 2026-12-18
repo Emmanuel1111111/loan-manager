@@ -1,6 +1,5 @@
 import { closeDatabase, database, hashPassword } from "../src/lib/plms/database.server";
 
-
 async function bootstrapAdmin() {
   const email = process.env["ADMIN_EMAIL"]?.trim().toLowerCase();
   const password = process.env["ADMIN_PASSWORD"];
@@ -34,7 +33,9 @@ async function bootstrapAdmin() {
           set role = 'admin',
               password_hash = ${hashPassword(password)},
               must_change_password = false,
-              password_changed_at = now()
+              password_changed_at = now(),
+              -- This is the break-glass path, so it also revives a deactivated account.
+              deactivated_at = null
           where id = ${account.id}::uuid
         `;
         await transaction`delete from plms.sessions where user_id = ${account.id}::uuid`;

@@ -169,6 +169,9 @@ export async function currentUser(): Promise<Identity | null> {
     from plms.sessions s
     join plms.users u on u.id = s.user_id
     where s.token_hash = ${hashToken(token)} and s.expires_at > now()
+      -- Deactivating deletes the account's sessions, so this is the backstop for one issued
+      -- in the same instant. A deactivated account must not hold a live identity.
+      and u.deactivated_at is null
   `;
   const row = rows[0];
   if (!row) return null;

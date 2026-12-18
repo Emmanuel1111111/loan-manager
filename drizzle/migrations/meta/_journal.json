@@ -71,6 +71,13 @@
       "when": 1797272801000,
       "tag": "0009_loan_returns",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797272802000,
+      "tag": "0010_staff_deactivation",
+      "breakpoints": true
     }
   ]
 }

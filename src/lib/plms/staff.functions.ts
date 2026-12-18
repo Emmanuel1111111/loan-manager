@@ -38,17 +38,18 @@ export const listStaffFn = createServerFn({ method: "GET" }).handler(async () =>
       must_change_password: boolean;
       invitation_accepted_at: string | null;
       invitation_expires_at: string | null;
+      deactivated_at: string | null;
     }[]
   >`
     select u.id::text as id, u.email, u.phone, u.role, u.created_at::text,
            u.onboarding_email_sent_at::text, u.must_change_password,
-           u.invitation_accepted_at::text,
+           u.invitation_accepted_at::text, u.deactivated_at::text,
            (select i.expires_at::text
               from plms.staff_invitations i
              where i.user_id = u.id and i.used_at is null and i.expires_at > now()
              limit 1) as invitation_expires_at
     from plms.users u
-    order by u.created_at desc
+    order by (u.deactivated_at is not null), u.created_at desc
   `;
   // The signed-in administrator is flagged so the screen can show their own row as read-only;
   // an admin clicking their own role dropdown used to demote themselves in one action.
@@ -239,14 +240,47 @@ export const removeStaffFn = createServerFn({ method: "POST" })
     const admin = await requireUser(["admin"]);
     if (admin.id === data.id) throw new Error("You cannot remove your own account.");
     const sql = database();
-    await sql.begin(async (transaction) => {
-      const rows = await transaction`
-        delete from plms.users where id = ${data.id}::uuid returning id
+
+    // An account that has acted is deactivated, not deleted. plms.activity.actor references it
+    // and restricts the delete, which is deliberate: the audit trail has to keep saying who
+    // approved which loan. An account that never acted leaves nothing behind, so it goes.
+    return sql.begin(async (transaction) => {
+      const found = await transaction<{ email: string; deactivated_at: string | null }[]>`
+        select email, deactivated_at::text
+        from plms.users where id = ${data.id}::uuid for update
       `;
-      if (rows.length !== 1) throw new Error("Staff account not found.");
+      const staff = found[0];
+      if (!staff) throw new Error("Staff account not found.");
+      if (staff.deactivated_at) throw new Error(`${staff.email} is already deactivated.`);
+
+      const [history] = await transaction<{ count: number }[]>`
+        select count(*)::int as count from plms.activity where actor = ${data.id}::uuid
+      `;
+      const hasHistory = (history?.count ?? 0) > 0;
+
+      // Either way the account stops working immediately.
+      await transaction`delete from plms.sessions where user_id = ${data.id}::uuid`;
+      await transaction`delete from plms.staff_invitations where user_id = ${data.id}::uuid`;
+
+      if (hasHistory) {
+        await transaction`
+          update plms.users set deactivated_at = now() where id = ${data.id}::uuid
+        `;
+        await recordActivity(transaction, admin.id, "staff.deactivate", "user", data.id);
+        return {
+          ok: true,
+          deactivated: true,
+          message: `${staff.email} can no longer sign in. The account is kept because it has ${String(
+            history?.count ?? 0,
+          )} audit entries naming it.`,
+        };
+      }
+
+      // recordActivity first: once the row is gone the entry could not name it.
       await recordActivity(transaction, admin.id, "staff.remove", "user", data.id);
+      await transaction`delete from plms.users where id = ${data.id}::uuid`;
+      return { ok: true, deactivated: false, message: `${staff.email} was removed.` };
     });
-    return { ok: true };
   });
 
 /** What the server can actually deliver, so the screen does not offer a channel that cannot work. */

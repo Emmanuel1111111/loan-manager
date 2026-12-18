@@ -56,10 +56,12 @@ interface StaffRow {
   must_change_password: boolean;
   invitation_accepted_at: string | null;
   invitation_expires_at: string | null;
+  deactivated_at: string | null;
   isSelf: boolean;
 }
 
 function invitationState(row: StaffRow) {
+  if (row.deactivated_at) return `Deactivated ${row.deactivated_at.slice(0, 10)}`;
   if (row.invitation_accepted_at) return "Password set";
   if (row.invitation_expires_at)
     return `Invited, expires ${row.invitation_expires_at.slice(0, 10)}`;
@@ -167,9 +169,10 @@ function Page() {
   async function remove(row: StaffRow) {
     setError("");
     try {
-      await removeStaffFn({ data: { id: row.id } });
+      const result = await removeStaffFn({ data: { id: row.id } });
       await refresh();
-      toast.success(`${row.email} removed.`);
+      if (result.deactivated) toast.warning(result.message);
+      else toast.success(result.message);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Could not remove staff";
       setError(message);
@@ -236,8 +239,13 @@ function Page() {
               <tbody>
                 {staff.map((item) => (
                   <tr key={item.id} className="border-b last:border-0">
-                    <td className="p-3">
+                    <td className={`p-3 ${item.deactivated_at ? "text-muted-foreground" : ""}`}>
                       {item.email}
+                      {item.deactivated_at && (
+                        <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          no access
+                        </span>
+                      )}
                       {item.isSelf && (
                         <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                           you
@@ -246,7 +254,7 @@ function Page() {
                     </td>
                     <td className="p-3 text-muted-foreground">{item.phone ?? "—"}</td>
                     <td className="p-3">
-                      {item.isSelf ? (
+                      {item.isSelf || item.deactivated_at ? (
                         // Your own role is read-only here. One click on this dropdown used to
                         // remove your own access, and the Settings and Staff pages with it.
                         <span title="Ask another administrator to change your role.">
@@ -272,7 +280,7 @@ function Page() {
                     </td>
                     <td className="p-3 text-muted-foreground">{invitationState(item)}</td>
                     <td className="p-3">
-                      {!item.isSelf && (
+                      {!item.isSelf && !item.deactivated_at && (
                         <>
                           {canSend && (
                             <Button
