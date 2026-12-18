@@ -336,28 +336,64 @@ export function validPayment(loan: Loan, amount: number) {
   );
 }
 
+/**
+ * Days after an instalment falls due before the loan counts as in arrears.
+ *
+ * Without this a loan was Overdue the moment a due date passed unpaid — on the due date itself,
+ * in fact, since the period boundary and the deadline were the same instant. A borrower paying
+ * on collection day was shown as delinquent. Three days matches the usual field practice of a
+ * weekly collection round not landing on the same weekday every week.
+ */
+export const ARREARS_GRACE_DAYS = 3;
+
+/** Add whole months, clamping to the last day when the target month is shorter. */
+function addMonthsUtc(from: Date, months: number) {
+  const day = from.getUTCDate();
+  const shifted = new Date(from.getTime());
+  shifted.setUTCDate(1);
+  shifted.setUTCMonth(shifted.getUTCMonth() + months);
+  const lastDay = new Date(
+    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  shifted.setUTCDate(Math.min(day, lastDay));
+  return shifted;
+}
+
+/**
+ * How many instalments are past due, counting only those whose date cleared the grace period.
+ *
+ * Instalment n falls due n periods after disbursement, so a loan disbursed today owes nothing
+ * today: the first payment is due at the end of the first period, not at the start of it.
+ */
+export function instalmentsDue(loan: Loan, today: string): number {
+  if (!loan.disbursed_at) return 0;
+  const start = Date.parse(`${loan.disbursed_at}T00:00:00Z`);
+  const cutoff = Date.parse(`${today}T00:00:00Z`) - ARREARS_GRACE_DAYS * 86_400_000;
+  if (!Number.isFinite(start) || !Number.isFinite(cutoff) || cutoff < start) return 0;
+
+  const periods = periodsInTerm(loan.months, loan.repayment_frequency);
+  if (loan.repayment_frequency === "monthly") {
+    let passed = 0;
+    while (passed < periods && addMonthsUtc(new Date(start), passed + 1).getTime() <= cutoff)
+      passed += 1;
+    return passed;
+  }
+
+  const daysPerPeriod =
+    loan.repayment_frequency === "daily" ? 1 : loan.repayment_frequency === "weekly" ? 7 : 14;
+  const elapsed = Math.floor((cutoff - start) / 86_400_000);
+  return Math.max(0, Math.min(periods, Math.floor(elapsed / daysPerPeriod)));
+}
+
+/** What the borrower should have repaid by today, to the pesewa. */
+export function amountDueBy(loan: Loan, today: string): number {
+  const periods = periodsInTerm(loan.months, loan.repayment_frequency);
+  if (periods <= 0) return 0;
+  return Math.round(((loan.total_due * instalmentsDue(loan, today)) / periods) * 100) / 100;
+}
+
 export function effectiveStatus(loan: Loan, today: string): Status {
   if (loan.status !== "Active" || !loan.disbursed_at) return loan.status;
-  const start = new Date(`${loan.disbursed_at}T00:00:00Z`);
-  let elapsedPeriods = 0;
-  if (loan.repayment_frequency === "monthly") {
-    elapsedPeriods = Math.max(
-      0,
-      (Number(today.slice(0, 4)) - start.getUTCFullYear()) * 12 +
-        Number(today.slice(5, 7)) -
-        start.getUTCMonth() -
-        1 -
-        (Number(today.slice(8, 10)) < start.getUTCDate() ? 1 : 0),
-    );
-  } else {
-    const todayDate = new Date(`${today}T00:00:00Z`);
-    const elapsedDays = Math.floor((todayDate.getTime() - start.getTime()) / 86_400_000);
-    const daysPerPeriod =
-      loan.repayment_frequency === "daily" ? 1 : loan.repayment_frequency === "weekly" ? 7 : 14;
-    elapsedPeriods = Math.max(0, Math.floor(elapsedDays / daysPerPeriod));
-  }
-  const periods = periodsInTerm(loan.months, loan.repayment_frequency);
-  const due =
-    Math.round(((loan.total_due * Math.min(elapsedPeriods, periods)) / periods) * 100) / 100;
-  return loan.paid + 0.005 < due ? "Overdue" : loan.status;
+  // The half-pesewa tolerance keeps a loan paid to the last rounded instalment out of arrears.
+  return loan.paid + 0.005 < amountDueBy(loan, today) ? "Overdue" : loan.status;
 }

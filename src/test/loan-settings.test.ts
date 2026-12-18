@@ -40,7 +40,9 @@ describe("workspace loan settings", () => {
     };
 
     expect(effectiveStatus(loan, "2026-03-07")).toBe("Active");
-    expect(effectiveStatus(loan, "2026-03-08")).toBe("Overdue");
+    // The 8th is the due date itself, which is inside the arrears grace period.
+    expect(effectiveStatus(loan, "2026-03-08")).toBe("Active");
+    expect(effectiveStatus(loan, "2026-03-11")).toBe("Overdue");
   });
 
   it("uses the configured workflow roles for approvals and release", () => {

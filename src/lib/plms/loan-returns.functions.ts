@@ -82,8 +82,8 @@ const editInput = z.object({
   months: z.number().int("Enter a whole number of months.").min(1).max(120),
   purpose: z.string().trim().min(1, "Enter the loan purpose.").max(500),
   repayment_frequency: z.enum(REPAYMENT_FREQUENCIES),
-  term_weeks: z.number().int().min(1).max(520).optional(),
-  weekly_repayment_amount: z.number().nonnegative().optional(),
+  // Derived from the corrected schedule, the same way addLoanFn derives them, so a correction
+  // cannot leave the instalment count describing the old terms.
 });
 
 /**
@@ -140,10 +140,8 @@ export const updateReturnedLoanFn = createServerFn({ method: "POST" })
             total_due = ${money(recalculated.total)},
             purpose = ${data.purpose},
             repayment_frequency = ${data.repayment_frequency},
-            term_weeks = ${data.term_weeks ?? null},
-            weekly_repayment_amount = ${
-              data.weekly_repayment_amount == null ? null : money(data.weekly_repayment_amount)
-            },
+            term_weeks = ${recalculated.periodCount},
+            weekly_repayment_amount = ${money(recalculated.instalment)},
             -- The previous review's figures no longer describe this loan.
             approved_amount = null,
             approved_weekly_repayment = null,

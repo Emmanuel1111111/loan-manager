@@ -7,10 +7,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { currency, isRepaymentFrequency } from "@/lib/plms/model";
+import { currency, isRepaymentFrequency, type RepaymentFrequency } from "@/lib/plms/model";
 
 function isStallOwnership(value: string): value is "Own" | "Rent" {
   return value === "Own" || value === "Rent";
+}
+
+const FREQUENCY_WORDS: Record<RepaymentFrequency, { unit: string; label: string }> = {
+  daily: { unit: "Daily", label: "daily" },
+  weekly: { unit: "Weekly", label: "weekly" },
+  biweekly: { unit: "Fortnightly", label: "fortnightly" },
+  monthly: { unit: "Monthly", label: "monthly" },
+};
+
+function frequencyUnit(frequency: RepaymentFrequency) {
+  return FREQUENCY_WORDS[frequency].unit;
+}
+
+function frequencyLabel(frequency: RepaymentFrequency) {
+  return FREQUENCY_WORDS[frequency].label;
 }
 import type { StepProps } from "./market-women-state";
 
@@ -68,7 +83,7 @@ export function MarketWomenStepsEarly({ step, form, update, store, calculated }:
               />
             </label>
             <label className="field">
-              Duration (form.months)
+              Duration
               <input
                 type="number"
                 min={store.settings.minTermMonths}
@@ -97,25 +112,34 @@ export function MarketWomenStepsEarly({ step, form, update, store, calculated }:
                 </SelectContent>
               </Select>
             </label>
+            {/* Both are read-only: they are the schedule, not extra questions. The server
+                derives the same two numbers on submit, so what is shown here is what is
+                stored. They fill in the moment an amount, rate and term are present. */}
             <label className="field">
-              Term (weeks) <span className="text-xs text-muted-foreground">(for daily/weekly)</span>
+              Number of instalments
               <input
-                type="number"
-                min="1"
-                max="520"
-                value={form.termWeeks}
-                onChange={(e) => update({ termWeeks: Number(e.target.value) })}
+                readOnly
+                tabIndex={-1}
+                value={calculated ? String(calculated.periodCount) : "—"}
+                className="bg-muted/60"
               />
+              <span className="text-xs text-muted-foreground">
+                {frequencyUnit(form.repaymentFrequency)} payments over {form.months} months
+              </span>
             </label>
             <label className="field">
-              Expected weekly repayment (GH₵)
+              Expected {frequencyLabel(form.repaymentFrequency)} repayment (GH₵)
               <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={form.weeklyRepaymentAmount}
-                onChange={(e) => update({ weeklyRepaymentAmount: Number(e.target.value) })}
+                readOnly
+                tabIndex={-1}
+                value={calculated ? calculated.instalment.toFixed(2) : "—"}
+                className="bg-muted/60"
               />
+              <span className="text-xs text-muted-foreground">
+                {calculated
+                  ? `${currency(calculated.total, store.settings.currencyCode)} total over ${String(calculated.periodCount)} payments`
+                  : "Enter the amount, rate and term"}
+              </span>
             </label>
             <label className="field sm:col-span-2">
               Purpose

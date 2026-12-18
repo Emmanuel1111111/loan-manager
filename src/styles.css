@@ -112,8 +112,11 @@
     z-index: 40;
   }
   .brand {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 10px;
     padding: 0;
+    min-width: 0;
   }
   .sidebar-label {
     font-size: 10px;

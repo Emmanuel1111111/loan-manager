@@ -40,8 +40,10 @@ const loanInput = z.object({
   months: z.number().int("Enter a whole number of months.").min(1).max(120),
   purpose: z.string().trim().min(1, "Enter the loan purpose.").max(500),
   repayment_frequency: z.enum(REPAYMENT_FREQUENCIES),
-  term_weeks: z.number().int().min(1).max(520).optional(),
-  weekly_repayment_amount: z.number().nonnegative().optional(),
+  // term_weeks and weekly_repayment_amount are NOT accepted from the form. They are the
+  // instalment count and the instalment itself, both of which fall out of the schedule, and
+  // letting the form send them produced loans whose stored figures disagreed with their own
+  // terms — a monthly loan carrying a 24-week term and a monthly instalment labelled weekly.
   previous_loan: z.boolean().default(false),
   previous_loan_source: z.string().trim().max(200).optional(),
   previous_loan_completed: z.boolean().optional(),
@@ -86,8 +88,8 @@ export const addLoanFn = createServerFn({ method: "POST" })
           ${settings.approvalRole}, ${settings.releaseRole}, ${data.months},
           ${money(calculated.total)},
           ${data.purpose}, 'Pending', 0,
-          ${data.term_weeks ?? null},
-          ${data.weekly_repayment_amount != null ? money(data.weekly_repayment_amount) : money(calculated.instalment)},
+          ${calculated.periodCount},
+          ${money(calculated.instalment)},
           ${data.previous_loan},
           ${data.previous_loan_source ?? null}, ${data.previous_loan_completed ?? null},
           ${data.applicant_declaration}, ${data.applicant_signature_data ?? null},
@@ -198,9 +200,7 @@ export const approveLoanFn = createServerFn({ method: "POST" })
       .object({
         id: z.uuid("Invalid loan ID"),
         officer_name: z.string().trim().min(2, "Enter the verifying officer's name.").max(160),
-        officer_visit_date: z
-          .string()
-          .refine(isCalendarDate, "Enter a valid business visit date."),
+        officer_visit_date: z.string().refine(isCalendarDate, "Enter a valid business visit date."),
         business_verified: z.boolean(),
         approved_amount: z.number().positive("The approved amount must be above zero."),
         officer_signature_data: z.string().max(1_000_000).optional(),
@@ -234,8 +234,7 @@ export const approveLoanFn = createServerFn({ method: "POST" })
       `;
       const loan = rows[0];
       if (!loan) throw new Error("Loan not found");
-      if (loan.status !== "Pending")
-        throw new Error("Loan must be in Pending status for approval");
+      if (loan.status !== "Pending") throw new Error("Loan must be in Pending status for approval");
       if (user.role !== "admin" && user.role !== loan.approval_role)
         throw new Error("Access required for loan approval");
 

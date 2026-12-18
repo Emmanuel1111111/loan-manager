@@ -132,8 +132,6 @@ export function ReturnedLoanEditor({
     if (principal == null || interestRate == null || months == null) return;
     if (typeof purpose !== "string") return;
 
-    const termWeeks = numberField(form, "term_weeks");
-    const weekly = numberField(form, "weekly_repayment_amount");
     onSave({
       id: loan.id,
       principal,
@@ -141,8 +139,6 @@ export function ReturnedLoanEditor({
       months,
       purpose: purpose.trim(),
       repayment_frequency: frequency,
-      ...(termWeeks != null && { term_weeks: termWeeks }),
-      ...(weekly != null && { weekly_repayment_amount: weekly }),
     });
   }
 
@@ -205,26 +201,6 @@ export function ReturnedLoanEditor({
               </option>
             ))}
           </select>
-        </label>
-        <label className="field">
-          Term (weeks, optional)
-          <input
-            name="term_weeks"
-            type="number"
-            min="1"
-            max="520"
-            defaultValue={loan.term_weeks ?? ""}
-          />
-        </label>
-        <label className="field">
-          Weekly repayment (optional)
-          <input
-            name="weekly_repayment_amount"
-            type="number"
-            min="0"
-            step="0.01"
-            defaultValue={loan.weekly_repayment_amount ?? ""}
-          />
         </label>
       </div>
       <label className="field">

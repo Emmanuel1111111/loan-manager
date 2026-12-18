@@ -129,10 +129,14 @@ describe("shared union validators", () => {
 });
 
 describe("arrears", () => {
-  it("reports a loan with nothing paid as overdue once a period has elapsed", () => {
+  // Disbursed 2026-03-01, weekly: instalment one falls due on the 8th. This used to report
+  // Overdue on that very date, so a borrower paying on collection day was shown as delinquent.
+  // Arrears now begin once the due date has cleared ARREARS_GRACE_DAYS.
+  it("reports a loan with nothing paid as overdue once a due date has passed unanswered", () => {
     const active = loan({ months: 1, total_due: 1100, principal: 1000 });
     expect(effectiveStatus(active, "2026-03-07")).toBe("Active");
-    expect(effectiveStatus(active, "2026-03-08")).toBe("Overdue");
+    expect(effectiveStatus(active, "2026-03-08")).toBe("Active");
+    expect(effectiveStatus(active, "2026-03-11")).toBe("Overdue");
   });
 
   it("never reports an undisbursed or settled loan as overdue", () => {

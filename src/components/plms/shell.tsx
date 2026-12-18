@@ -17,6 +17,7 @@ import {
   LogOut,
   CircleHelp,
   LockKeyhole,
+  UserRound,
   KeyRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -67,6 +68,14 @@ export function Shell({ section, children }: { section: Section; children: React
   }
   const pending = store.loans.filter((l) => l.status === "Pending").length;
   const overdue = store.loans.filter((l) => l.status === "Overdue").length;
+  // An administrator gets the shield; everyone else gets a plain person, so the sidebar says at
+  // a glance whether this session can reach Settings and staff accounts.
+  const RoleIcon = store.role === "admin" ? ShieldCheck : UserRound;
+  const roleLabel = store.role
+    ? roleNames[store.role]
+    : store.authenticated
+      ? "Awaiting access"
+      : "Signed out";
   return (
     <div className="app-shell">
       {open && (
@@ -78,9 +87,26 @@ export function Shell({ section, children }: { section: Section; children: React
         />
       )}
       <aside className={`sidebar ${open ? "is-open" : ""}`}>
-        <Link to="/" className="brand" aria-label="Yorkay78 Holdings Ghana Limited — dashboard">
-          <BrandLogo className="rounded-lg p-2" />
-        </Link>
+        <div className="brand">
+          {/* The logo keeps its own fixed width; BrandLogo fills whatever box it is given, so
+              sizing happens here rather than fighting the component's own w-full. */}
+          <Link
+            to="/"
+            className="w-20 shrink-0"
+            aria-label="Yorkay78 Holdings Ghana Limited — dashboard"
+          >
+            <BrandLogo className="rounded-md p-1" />
+          </Link>
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight text-primary-foreground">
+              <RoleIcon size={13} className="shrink-0" />
+              {roleLabel}
+            </p>
+            <p className="mt-0.5 truncate text-[10px] leading-tight text-sidebar-foreground">
+              {store.email ?? "Not signed in"}
+            </p>
+          </div>
+        </div>
         <p className="sidebar-label">Workspace</p>
         <nav className="sidebar-nav">
           {navigation.map((item) => (

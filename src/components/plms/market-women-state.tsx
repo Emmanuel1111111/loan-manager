@@ -34,8 +34,6 @@ export interface MarketWomenForm {
   rate: number;
   months: number;
   repaymentFrequency: RepaymentFrequency;
-  termWeeks: number;
-  weeklyRepaymentAmount: number;
   purpose: string;
   customerId: string;
   marketName: string;
@@ -75,8 +73,6 @@ export function initialForm(): MarketWomenForm {
     rate: 10,
     months: 6,
     repaymentFrequency: "weekly",
-    termWeeks: 26,
-    weeklyRepaymentAmount: 0,
     purpose: "",
     customerId: "",
     marketName: "",

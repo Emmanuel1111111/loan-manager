@@ -152,8 +152,6 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
         months,
         purpose: form.purpose,
         repayment_frequency: form.repaymentFrequency,
-        term_weeks: form.termWeeks,
-        weekly_repayment_amount: form.weeklyRepaymentAmount || calculated?.instalment || 0,
         previous_loan: form.previousLoan,
         previous_loan_source: form.previousLoanSource,
         previous_loan_completed: form.previousLoanCompleted,

@@ -93,13 +93,22 @@ export const getRecordsFn = createServerFn({ method: "GET" }).handler(async () =
              approved_amount::float8, approved_weekly_repayment::float8,
              (officer_signature_data is not null) as has_officer_signature,
              approval_date::text,
-             r.reason as return_reason, r.created_at::text as returned_at,
-             ru.email as returned_by_email
+             ret.return_reason, ret.returned_at, ret.returned_by_email
       from plms.loans
-      -- At most one open return per loan, enforced by a partial unique index, so this join
-      -- cannot multiply rows.
-      left join plms.loan_returns r on r.loan_id = plms.loans.id and r.resolved_at is null
-      left join plms.users ru on ru.id = r.returned_by
+      -- A lateral, not a pair of joins: plms.loan_returns and plms.users both carry id and
+      -- created_at columns, so joining them made every unqualified name in the list above
+      -- ambiguous. Exposing only the three aliased columns keeps the rest unambiguous.
+      -- The partial unique index already limits this to one row per loan; the limit states
+      -- that for the planner.
+      left join lateral (
+        select r.reason as return_reason,
+               r.created_at::text as returned_at,
+               ru.email as returned_by_email
+        from plms.loan_returns r
+        left join plms.users ru on ru.id = r.returned_by
+        where r.loan_id = plms.loans.id and r.resolved_at is null
+        limit 1
+      ) ret on true
       order by plms.loans.created_at desc
     `,
     sql<Repayment[]>`
