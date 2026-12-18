@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { BrandLogo } from "@/components/plms/brand";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Landmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { loginFn, signupAdminFn } from "@/lib/plms/server";
 
@@ -38,9 +38,10 @@ function Page() {
     setError("");
     let result: { ok: boolean };
     try {
-      result = mode === "signin"
-        ? await loginFn({ data: { email, password } })
-        : await signupAdminFn({ data: { email, password } });
+      result =
+        mode === "signin"
+          ? await loginFn({ data: { email, password } })
+          : await signupAdminFn({ data: { email, password } });
     } catch (caught) {
       setBusy(false);
       setError(caught instanceof Error ? caught.message : "Sign in failed");
@@ -63,17 +64,7 @@ function Page() {
           }}
           className="auth-form relative space-y-5 rounded-2xl border border-white/50 bg-card/95 p-7 shadow-2xl backdrop-blur-md"
         >
-          <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-primary text-primary-foreground">
-              <Landmark size={22} />
-            </span>
-            <div>
-              <p className="text-lg font-semibold tracking-tight">Loan Manager</p>
-              <p className="text-[10px] tracking-[0.16em] text-muted-foreground">
-                PRIVATE LOAN MANAGEMENT
-              </p>
-            </div>
-          </div>
+          <BrandLogo className="mx-auto max-w-[260px] rounded-lg" />
           <div>
             <h1 className="text-2xl font-semibold">
               {mode === "signin" ? "Staff sign in" : "Create administrator"}

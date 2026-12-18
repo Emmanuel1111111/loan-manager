@@ -15,7 +15,6 @@ import {
   X,
   ArrowUpRight,
   LogOut,
-  Landmark,
   CircleHelp,
   LockKeyhole,
   KeyRound,
@@ -26,6 +25,7 @@ import { usePlms } from "@/lib/plms/store";
 import { roleNames } from "@/lib/plms/model";
 import { logoutFn } from "@/lib/plms/server";
 import { toast } from "sonner";
+import { BrandLogo } from "./brand";
 export type Section =
   | "Dashboard"
   | "Customers"
@@ -78,18 +78,8 @@ export function Shell({ section, children }: { section: Section; children: React
         />
       )}
       <aside className={`sidebar ${open ? "is-open" : ""}`}>
-        <Link to="/" className="brand">
-          <span className="brand-mark">
-            <Landmark size={23} />
-          </span>
-          <span>
-            <strong className="text-[23px] font-semibold">
-              Loan Manager<span className="text-chart-2">.</span>
-            </strong>
-            <span className="mt-0.5 block text-[9px] text-sidebar-foreground">
-              PRIVATE LOAN MANAGEMENT
-            </span>
-          </span>
+        <Link to="/" className="brand" aria-label="Yorkay78 Holdings Ghana Limited — dashboard">
+          <BrandLogo className="rounded-lg p-2" />
         </Link>
         <p className="sidebar-label">Workspace</p>
         <nav className="sidebar-nav">

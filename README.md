@@ -126,8 +126,13 @@ ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='…' bun run admin:bootstrap
 
 ### 3. The web service
 
-New → Web Service → connect this repo. Render reads `render.yaml`, so the build and start
-commands, health check and Node version come from there. Add the secrets listed in that file in
+New → Web Service → connect this repo, leaving **Root Directory** blank: `package.json`,
+`bun.lock` and `vite.config.ts` all sit at the repository root. Render reads `render.yaml`, so
+the build and start commands, health check, `HOST` and Node version come from there.
+
+`HOST=0.0.0.0` is not optional. Nitro passes `hostname: process.env.HOST` to srvx unchanged, and
+with it unset the server binds IPv6 `::` only; Render scans `0.0.0.0` over IPv4 and fails the
+deploy with "no open ports detected on 0.0.0.0". Add the secrets listed in that file in
 the dashboard. If the build log reports that `bun` is unavailable, switch the commands to
 `npm install && npm run build` and `npm run start`.
 
@@ -139,6 +144,26 @@ the dashboard. If the build log reports that `bun` is unavailable, switch the co
 2. Delete `ADMIN_EMAIL` and `ADMIN_PASSWORD` from the Render environment.
 3. Free services spin down after 15 minutes idle and take about a minute to wake, which loan
    officers in the field will notice.
+
+## Returning a loan for correction
+
+A reviewer who is not ready to approve or reject sends the application back to the officer.
+
+1. **Return** opens a dialog that requires a reason of at least ten characters. There is no path
+   to `Returned` without one: `transitionLoanFn` no longer accepts that status at all, so the
+   reason cannot be skipped by calling the generic transition endpoint.
+2. The reason, the reviewer's email and the date are stored in `plms.loan_returns` and shown on
+   the loan. A partial unique index keeps at most one unresolved return per loan, so "the current
+   reason" is always a single row, while earlier rounds stay in the loan's history.
+3. **Edit loan** lets the officer correct the principal, rate, term, repayment frequency and
+   purpose while the loan is `Returned` — and only then, so figures cannot move under a reviewer
+   who is mid-review. The customer, guarantors and signed declaration are not editable: changing
+   those is a new application, not a correction.
+4. Saving recomputes `total_due` through `terms()`. That column stopped being generated in
+   migration 0004, so every write path has to recompute it; a correction that would drop the
+   amount owed below what has already been repaid is refused with a readable message rather than
+   hitting the `paid <= total_due` constraint.
+5. **Resubmit for review** returns the loan to `Pending` and marks the return resolved.
 
 ## Staff onboarding
 

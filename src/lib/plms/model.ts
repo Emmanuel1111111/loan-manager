@@ -89,6 +89,11 @@ export interface Loan {
   has_applicant_signature?: boolean;
   has_officer_signature?: boolean;
   applicant_signature_data?: string;
+  // The open return, when status is 'Returned': why it came back, and from whom. Absent once
+  // the officer resubmits, because the return is then resolved.
+  return_reason?: string;
+  returned_at?: string;
+  returned_by_email?: string;
   // Officer approval fields (filled by loan manager during approval)
   officer_name?: string;
   officer_visit_date?: string;
@@ -281,7 +286,8 @@ export function terms(
     };
   }
 
-  const periodsPerYear = frequency === "daily" ? 260 : frequency === "weekly" ? 52 : frequency === "biweekly" ? 26 : 12;
+  const periodsPerYear =
+    frequency === "daily" ? 260 : frequency === "weekly" ? 52 : frequency === "biweekly" ? 26 : 12;
   const periodicRate = rate / 100 / periodsPerYear;
   const rawInstalment =
     periodicRate === 0
@@ -347,11 +353,7 @@ export function effectiveStatus(loan: Loan, today: string): Status {
     const todayDate = new Date(`${today}T00:00:00Z`);
     const elapsedDays = Math.floor((todayDate.getTime() - start.getTime()) / 86_400_000);
     const daysPerPeriod =
-      loan.repayment_frequency === "daily"
-        ? 1
-        : loan.repayment_frequency === "weekly"
-        ? 7
-        : 14;
+      loan.repayment_frequency === "daily" ? 1 : loan.repayment_frequency === "weekly" ? 7 : 14;
     elapsedPeriods = Math.max(0, Math.floor(elapsedDays / daysPerPeriod));
   }
   const periods = periodsInTerm(loan.months, loan.repayment_frequency);

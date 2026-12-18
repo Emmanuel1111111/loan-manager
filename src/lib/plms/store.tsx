@@ -9,6 +9,7 @@ import {
   getGuarantorsFn,
   approveLoanFn,
 } from "./loans.functions";
+import { returnLoanFn, resubmitLoanFn, updateReturnedLoanFn } from "./loan-returns.functions";
 import { saveMarketProfileFn } from "./market-profile.functions";
 import { getWorkspaceSettingsFn, saveWorkspaceSettingsFn } from "./settings.functions";
 import {
@@ -20,11 +21,24 @@ import {
   type Customer,
   type Loan,
   type Repayment,
+  type RepaymentFrequency,
   type Role,
   type WorkspaceSettings,
   type Guarantor,
   type GuarantorRelationship,
 } from "./model";
+
+/** The terms an officer may correct while a loan is Returned. */
+export interface ReturnedLoanEdit {
+  id: string;
+  principal: number;
+  interest_rate: number;
+  months: number;
+  purpose: string;
+  repayment_frequency: RepaymentFrequency;
+  term_weeks?: number;
+  weekly_repayment_amount?: number;
+}
 
 interface Records {
   customers: Customer[];
@@ -100,6 +114,9 @@ interface Store extends Records {
   ) => Promise<void>;
   addLoan: (data: NewLoan) => Promise<{ id: string; reference: string }>;
   transition: (id: string, status: string) => Promise<void>;
+  returnLoan: (id: string, reason: string) => Promise<void>;
+  updateReturnedLoan: (data: ReturnedLoanEdit) => Promise<void>;
+  resubmitLoan: (id: string) => Promise<void>;
   pay: (
     id: string,
     amount: number,
@@ -243,6 +260,18 @@ export function PlmsProvider({ children }: { children: ReactNode }) {
     await transitionLoanFn({ data: { id, status } });
     await refresh();
   }
+  async function returnLoan(id: string, reason: string) {
+    await returnLoanFn({ data: { id, reason } });
+    await refresh();
+  }
+  async function updateReturnedLoan(data: ReturnedLoanEdit) {
+    await updateReturnedLoanFn({ data });
+    await refresh();
+  }
+  async function resubmitLoan(id: string) {
+    await resubmitLoanFn({ data: { id } });
+    await refresh();
+  }
   async function pay(id: string, amount: number, date: string, method: string, reference: string) {
     // These bounds are also enforced on the server; checking here keeps the message immediate.
     const loan = records.loans.find((l) => l.id === id);
@@ -289,6 +318,9 @@ export function PlmsProvider({ children }: { children: ReactNode }) {
         addCustomer,
         addLoan,
         transition,
+        returnLoan,
+        updateReturnedLoan,
+        resubmitLoan,
         pay,
         addGuarantor,
         getGuarantors,
