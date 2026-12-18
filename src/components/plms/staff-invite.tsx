@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { roleNames, isRoleValue, ROLES, type Role } from "@/lib/plms/model";
@@ -20,6 +20,15 @@ export interface InviteValues {
   role: Role;
 }
 
+/** The site a link points at, or null when it is not a URL at all. */
+export function linkOrigin(link: string): string | null {
+  try {
+    return new URL(link).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether a link can only be opened on the machine that generated it. */
 export function isLocalLink(link: string) {
   try {
@@ -30,16 +39,43 @@ export function isLocalLink(link: string) {
   }
 }
 
-async function copyToClipboard(link: string) {
-  try {
-    // Unavailable over plain HTTP on anything but localhost, so the field below stays
-    // selectable as the fallback rather than this being the only way to get the link.
-    if (!navigator.clipboard) throw new Error("The clipboard is not available here.");
-    await navigator.clipboard.writeText(link);
-    toast.success("Invitation link copied.");
-  } catch {
-    toast.error("Could not copy automatically. Select the link and copy it.");
+/**
+ * Copy the link, with a fallback that works where the async clipboard API does not.
+ *
+ * navigator.clipboard is undefined outside a secure context, so over plain HTTP the modern call
+ * is simply missing and the write silently does nothing — leaving whatever was in the clipboard
+ * before, which is how a stale value gets pasted instead of the link. Selecting the field and
+ * using the old execCommand path still works there.
+ *
+ * Returns whether the link actually reached the clipboard, so the button can say so honestly
+ * rather than claiming success it cannot verify.
+ */
+async function copyToClipboard(link: string, field: HTMLTextAreaElement | null) {
+  if (navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(link);
+      toast.success("Invitation link copied.");
+      return true;
+    } catch {
+      // Permission denied or a non-secure context; fall through to the selection path.
+    }
   }
+
+  if (field) {
+    field.focus();
+    field.setSelectionRange(0, field.value.length);
+    try {
+      if (document.execCommand("copy")) {
+        toast.success("Invitation link copied.");
+        return true;
+      }
+    } catch {
+      // Nothing left to try.
+    }
+  }
+
+  toast.error("Could not copy. The link is selected — press Ctrl+C or Cmd+C to copy it.");
+  return false;
 }
 
 /**
@@ -49,27 +85,49 @@ async function copyToClipboard(link: string) {
  * and expires, but it still belongs in a direct message rather than a group chat.
  */
 export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: () => void }) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [copied, setCopied] = useState(false);
   return (
     <div className="mt-4 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
       <p className="text-xs font-medium">Invitation link — send this to the staff member</p>
+      {/* Only the hash of a token is stored, so an earlier link can never be shown again. Each
+          new one therefore replaces the last, and an administrator who clicks twice has already
+          invalidated whatever they shared first. */}
+      <p className="mt-1 text-xs text-muted-foreground">
+        Copy it now. Generating another link for this person replaces this one, and no link can be
+        shown twice.
+      </p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <input
+        {/* A textarea, not an input: the link is ~120 characters and a single-line field shows
+            only a fragment of it, so selecting by hand picked up part of the URL or missed it
+            entirely. This wraps the whole thing and selects all of it on focus. */}
+        <textarea
+          ref={field}
           readOnly
+          rows={3}
           value={link}
           aria-label="Invitation link"
           onFocus={(event) => {
             event.target.select();
           }}
-          className="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 font-mono text-xs"
+          className="min-w-0 flex-1 resize-none break-all rounded-md border bg-background px-3 py-2 font-mono text-xs"
         />
         <Button
           type="button"
           size="sm"
           onClick={() => {
-            void copyToClipboard(link);
+            void copyToClipboard(link, field.current).then(setCopied);
           }}
         >
-          Copy
+          {copied ? "Copied" : "Copy"}
+        </Button>
+        <Button type="button" size="sm" variant="outline" asChild>
+          {/* Opening it is the quickest way to confirm the link is whole and reaches the right
+              site; the token is single-use, so this is only safe to click for a test you intend
+              to complete. */}
+          <a href={link} target="_blank" rel="noreferrer">
+            Open
+          </a>
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={onDismiss}>
           Done
@@ -77,8 +135,18 @@ export function InvitationLink({ link, onDismiss }: { link: string; onDismiss: (
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         Anyone holding this link can set the account password, so send it directly to the staff
-        member and not to a group. It can be used once and expires in 7 days.
+        member and not to a group. It can be used once and expires in 7 days. A whole link is{" "}
+        {link.length} characters
+        {linkOrigin(link) ? ` and starts with ${linkOrigin(link) ?? ""}` : ""} — if what you pasted
+        is shorter than that, the copy did not take.
       </p>
+      {!isLocalLink(link) && link.startsWith("http://") && (
+        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          This link is http, not https. Browsers disable copy-to-clipboard outside a secure context,
+          and staff will see a warning on the password page. Set the Settings website URL to the
+          https address.
+        </p>
+      )}
       {isLocalLink(link) && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
           This link points at this computer, so it will not open on anyone else’s device. Set “Staff

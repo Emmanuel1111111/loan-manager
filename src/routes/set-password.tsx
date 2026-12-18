@@ -7,6 +7,18 @@ import { KeyRound, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { checkInvitationFn, setPasswordWithTokenFn } from "@/lib/plms/set-password.functions";
 
+type InvitationReason = "valid" | "replaced" | "used" | "expired";
+
+// Each of these calls for a different action, so they are not collapsed into one message.
+const INVITATION_PROBLEM: Record<InvitationReason, string> = {
+  valid: "",
+  replaced:
+    "This link has been replaced by a newer one. Your administrator generates a fresh link each time they use \u201cNew link\u201d, and only the most recent one works. Ask them for the latest.",
+  used: "This link has already been used to set a password. If that was not you, tell your administrator immediately.",
+  expired:
+    "This link has expired. Invitations last 7 days. Ask your administrator to send a new one.",
+};
+
 export const Route = createFileRoute("/set-password")({
   // No guard: this is how a new staff member gets in for the first time. The token in the
   // query string is the only credential, and the server validates it.
@@ -27,6 +39,7 @@ function Page() {
   const queryClient = useQueryClient();
   const [invitation, setInvitation] = useState<{
     valid: boolean;
+    reason: InvitationReason;
     email: string;
     role: string;
   } | null>(null);
@@ -37,7 +50,7 @@ function Page() {
 
   useEffect(() => {
     if (!token) {
-      setInvitation({ valid: false, email: "", role: "" });
+      setInvitation({ valid: false, reason: "replaced", email: "", role: "" });
       return;
     }
     let alive = true;
@@ -46,7 +59,9 @@ function Page() {
         if (alive) setInvitation(result);
       })
       .catch(() => {
-        if (alive) setInvitation({ valid: false, email: "", role: "" });
+        // The lookup itself failed, which says nothing about the link. "Replaced" is the most
+        // actionable of the three: ask for a fresh one.
+        if (alive) setInvitation({ valid: false, reason: "replaced", email: "", role: "" });
       });
     return () => {
       alive = false;
@@ -86,10 +101,7 @@ function Page() {
             <div className="space-y-3">
               <div className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
                 <ShieldAlert className="mt-0.5 shrink-0 text-amber-600" size={18} />
-                <p className="text-sm">
-                  This invitation link is no longer valid. It may have expired, already been used,
-                  or been replaced by a newer one. Ask your administrator to send a new invitation.
-                </p>
+                <p className="text-sm">{INVITATION_PROBLEM[invitation.reason]}</p>
               </div>
               <Button variant="outline" className="w-full" asChild>
                 <a href="/auth">Go to sign in</a>

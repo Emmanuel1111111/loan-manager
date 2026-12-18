@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { RotateCcw } from "lucide-react";
 import { requireAdmin } from "@/lib/plms/route-guards";
 import { PageHeading, Shell } from "@/components/plms/shell";
 import { roleNames, isRoleValue, ROLES, type Role } from "@/lib/plms/model";
@@ -12,6 +13,7 @@ import {
   resendStaffInviteFn,
   updateStaffFn,
   removeStaffFn,
+  reactivateStaffFn,
   getDeliveryChannelsFn,
 } from "@/lib/plms/staff.functions";
 import {
@@ -75,7 +77,11 @@ function Page() {
   const [channels, setChannels] = useState({ email: false, sms: false });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
+  // Which row is busy AND what it is doing. A single id made every action on that row claim to
+  // be the one running, so clicking "Copy link" made "Resend invitation" say "Sending…".
+  const [running, setRunning] = useState<{ id: string; kind: "send" | "link" | "revive" } | null>(
+    null,
+  );
   const [link, setLink] = useState("");
   const [choice, setChoice] = useState<DeliveryChoice>({
     viaEmail: false,
@@ -130,7 +136,7 @@ function Page() {
   async function resendInvite(row: StaffRow, byLink: boolean) {
     setError("");
     setLink("");
-    setSendingInviteId(row.id);
+    setRunning({ id: row.id, kind: byLink ? "link" : "send" });
     try {
       const result = await resendStaffInviteFn({
         data: {
@@ -148,7 +154,32 @@ function Page() {
       setError(message);
       toast.error(message);
     } finally {
-      setSendingInviteId(null);
+      setRunning(null);
+    }
+  }
+
+  async function reactivate(row: StaffRow) {
+    setError("");
+    setLink("");
+    setRunning({ id: row.id, kind: "revive" });
+    try {
+      const result = await reactivateStaffFn({
+        data: {
+          id: row.id,
+          viaEmail: channels.email,
+          viaSms: channels.sms && Boolean(row.phone),
+          viaLink: true,
+        },
+      });
+      await refresh();
+      if (result.link) setLink(result.link);
+      toast.success(result.message);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "Could not reactivate.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setRunning(null);
     }
   }
 
@@ -280,30 +311,49 @@ function Page() {
                     </td>
                     <td className="p-3 text-muted-foreground">{invitationState(item)}</td>
                     <td className="p-3">
+                      {!item.isSelf && item.deactivated_at && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={running?.id === item.id}
+                          onClick={() => {
+                            void reactivate(item);
+                          }}
+                        >
+                          <RotateCcw />
+                          {running?.id === item.id && running.kind === "revive"
+                            ? "Working…"
+                            : "Reactivate"}
+                        </Button>
+                      )}
                       {!item.isSelf && !item.deactivated_at && (
                         <>
                           {canSend && (
                             <Button
                               variant="outline"
                               size="sm"
-                              disabled={sendingInviteId === item.id}
+                              disabled={running?.id === item.id}
                               onClick={() => {
                                 void resendInvite(item, false);
                               }}
                             >
-                              {sendingInviteId === item.id ? "Sending…" : "Resend invitation"}
+                              {running?.id === item.id && running.kind === "send"
+                                ? "Sending…"
+                                : "Resend invitation"}
                             </Button>
                           )}
                           <Button
                             variant="outline"
                             size="sm"
                             className={canSend ? "ml-2" : ""}
-                            disabled={sendingInviteId === item.id}
+                            disabled={running?.id === item.id}
                             onClick={() => {
                               void resendInvite(item, true);
                             }}
                           >
-                            Copy link
+                            {running?.id === item.id && running.kind === "link"
+                              ? "Making link…"
+                              : "New link"}
                           </Button>
                           <Button
                             variant="outline"

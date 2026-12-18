@@ -98,10 +98,16 @@ export const createStaffFn = createServerFn({ method: "POST" })
     const settings = await readWorkspaceSettings();
     const sql = database();
 
-    const existing = await sql<{ email: string }[]>`
-      select email from plms.users where email = ${data.email}
+    const existing = await sql<{ email: string; deactivated: boolean }[]>`
+      select email, (deactivated_at is not null) as deactivated
+      from plms.users where email = ${data.email}
     `;
-    if (existing[0])
+    const clash = existing[0];
+    if (clash?.deactivated)
+      throw new Error(
+        `${data.email} belongs to a deactivated account. Use "Reactivate" on that row to give them access again.`,
+      );
+    if (clash)
       throw new Error(
         `${data.email} already has an account. Use "Resend invitation" on that row instead.`,
       );
@@ -281,6 +287,80 @@ export const removeStaffFn = createServerFn({ method: "POST" })
       await transaction`delete from plms.users where id = ${data.id}::uuid`;
       return { ok: true, deactivated: false, message: `${staff.email} was removed.` };
     });
+  });
+
+/**
+ * Give a deactivated account access again.
+ *
+ * The old password is deliberately not revived. An account is switched off for a reason, and
+ * sometimes that reason is the credentials themselves; a dormant password quietly working again
+ * is the kind of thing nobody notices. Reactivation issues a fresh single-use invitation, so the
+ * staff member sets a new password before they can sign in.
+ */
+export const reactivateStaffFn = createServerFn({ method: "POST" })
+  .validator((data: unknown) =>
+    z
+      .object({
+        id: z.uuid("Invalid staff account"),
+        viaEmail: z.boolean().default(false),
+        viaSms: z.boolean().default(false),
+        viaLink: z.boolean().default(true),
+      })
+      .parse(data),
+  )
+  .handler(async ({ data }) => {
+    const admin = await requireUser(["admin"]);
+    if (!data.viaEmail && !data.viaSms && !data.viaLink)
+      throw new Error("Choose at least one way to give the staff member their invitation.");
+    const settings = await readWorkspaceSettings();
+    const sql = database();
+
+    let token = "";
+    let staff = { email: "", phone: null as string | null, role: "loan_officer" as string };
+    await sql.begin(async (transaction) => {
+      const rows = await transaction<
+        { email: string; phone: string | null; role: string; deactivated_at: string | null }[]
+      >`
+        select email, phone, role, deactivated_at::text
+        from plms.users where id = ${data.id}::uuid for update
+      `;
+      const row = rows[0];
+      if (!row) throw new Error("Staff account not found.");
+      if (!row.deactivated_at) throw new Error(`${row.email} is already active.`);
+      if (!isRole(row.role)) throw new Error("That account has an invalid role.");
+      staff = { email: row.email, phone: row.phone, role: row.role };
+
+      await transaction`
+        update plms.users
+        set deactivated_at = null, must_change_password = true
+        where id = ${data.id}::uuid
+      `;
+      // No usable password until the link is used, exactly like a new account.
+      await transaction`
+        update plms.users set password_hash = ${hashPassword(randomBytes(32).toString("hex"))}
+        where id = ${data.id}::uuid
+      `;
+      token = await issueInvitation(transaction, data.id);
+      await recordActivity(transaction, admin.id, "staff.reactivate", "user", data.id);
+    });
+
+    const link = invitationLink(settings.appBaseUrl, token);
+    const outcome = await deliverInvitation({
+      email: staff.email,
+      phone: staff.phone,
+      role: isRole(staff.role) ? staff.role : "loan_officer",
+      link,
+      viaEmail: data.viaEmail,
+      viaSms: data.viaSms,
+    });
+    await recordInvitationDelivery(data.id, outcome);
+
+    const summary = describeDelivery(outcome, data.viaLink);
+    return {
+      ok: true,
+      message: `${staff.email} can sign in again once they set a new password. ${summary.message}`,
+      ...(data.viaLink && { link }),
+    };
   });
 
 /** What the server can actually deliver, so the screen does not offer a channel that cannot work. */

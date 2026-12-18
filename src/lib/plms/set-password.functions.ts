@@ -29,18 +29,29 @@ export const checkInvitationFn = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ token: tokenField }).parse(data))
   .handler(async ({ data }) => {
     const sql = database();
-    const rows = await sql<{ email: string; role: string }[]>`
-      select u.email, u.role
+    // The row is fetched without the used/expiry filters so the page can say which of the three
+    // things happened. "Expired" and "replaced" look identical to a staff member otherwise, and
+    // they call for different actions. This tells the holder of a token what became of that
+    // token, which they already have; it reveals nothing about any other account.
+    const rows = await sql<{ email: string; role: string; used: boolean; expired: boolean }[]>`
+      select u.email, u.role,
+             (i.used_at is not null) as used,
+             (i.expires_at <= now()) as expired
       from plms.staff_invitations i
       join plms.users u on u.id = i.user_id
       where i.token_hash = ${hashToken(data.token)}
-        and i.used_at is null
-        and i.expires_at > now()
     `;
     const invitation = rows[0];
-    if (!invitation) return { valid: false as const, email: "", role: "" };
+    // No row at all: the link was superseded, since issuing a new one removes the old.
+    if (!invitation)
+      return { valid: false as const, reason: "replaced" as const, email: "", role: "" };
+    if (invitation.used)
+      return { valid: false as const, reason: "used" as const, email: "", role: "" };
+    if (invitation.expired)
+      return { valid: false as const, reason: "expired" as const, email: "", role: "" };
     return {
       valid: true as const,
+      reason: "valid" as const,
       email: invitation.email,
       role: isRoleValue(invitation.role) ? roleNames[invitation.role] : invitation.role,
     };

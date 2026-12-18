@@ -7,9 +7,9 @@ vi.mock("@tanstack/react-start/server", () => ({
 
 const { normalisePhone, isArkeselConfigured } = await import("@/lib/plms/arkesel.server");
 const { invitationLink, describeDelivery } = await import("@/lib/plms/invitations.server");
-const { resendFromAddress, isResendConfigured, resendConfigurationProblem } = await import(
-  "@/lib/plms/email.server"
-);
+const { resendFromAddress, isResendConfigured, resendConfigurationProblem } =
+  await import("@/lib/plms/email.server");
+const { linkOrigin, isLocalLink } = await import("@/components/plms/staff-invite");
 const { usesTransactionPooler } = await import("@/lib/plms/database.server");
 
 describe("Ghana phone numbers", () => {
@@ -217,5 +217,26 @@ describe("pooled database connections", () => {
   it("does not throw on a connection string it cannot parse", () => {
     expect(usesTransactionPooler("")).toBe(false);
     expect(usesTransactionPooler("not a url")).toBe(false);
+  });
+});
+
+describe("invitation link panel", () => {
+  it("reads the site off a well-formed link", () => {
+    expect(linkOrigin("https://loan-manager-navy.vercel.app/set-password?token=abc")).toBe(
+      "https://loan-manager-navy.vercel.app",
+    );
+  });
+
+  // The panel prints the origin next to the link so an administrator can tell at a glance
+  // whether what they pasted is the whole thing. It must never throw while doing so.
+  it("returns null rather than throwing on something that is not a link", () => {
+    for (const bad of ["", "5x4DaoHqj89fxDuh13sQQyeBvzfeBL6HRQu8Gs4dVXVy", "not a url", "::::"])
+      expect(linkOrigin(bad), bad).toBeNull();
+  });
+
+  it("recognises a link that only works on the machine that made it", () => {
+    expect(isLocalLink("http://127.0.0.1:5173/set-password?token=a")).toBe(true);
+    expect(isLocalLink("http://localhost:5173/set-password?token=a")).toBe(true);
+    expect(isLocalLink("https://loan-manager-navy.vercel.app/set-password?token=a")).toBe(false);
   });
 });
