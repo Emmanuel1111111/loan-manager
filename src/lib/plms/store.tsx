@@ -9,7 +9,11 @@ import {
   getGuarantorsFn,
   approveLoanFn,
 } from "./loans.functions";
-import { returnLoanFn, resubmitLoanFn, updateReturnedLoanFn } from "./loan-returns.functions";
+import { returnLoanFn, resubmitLoanFn } from "./loan-returns.functions";
+import {
+  updateReturnedApplicationFn,
+  type ReturnedApplicationInput,
+} from "./loan-application.functions";
 import { saveMarketProfileFn } from "./market-profile.functions";
 import { getWorkspaceSettingsFn, saveWorkspaceSettingsFn } from "./settings.functions";
 import {
@@ -21,24 +25,19 @@ import {
   type Customer,
   type Loan,
   type Repayment,
-  type RepaymentFrequency,
   type Role,
   type WorkspaceSettings,
   type Guarantor,
   type GuarantorRelationship,
 } from "./model";
 
-/** The terms an officer may correct while a loan is Returned. */
-export interface ReturnedLoanEdit {
-  id: string;
-  principal: number;
-  interest_rate: number;
-  months: number;
-  purpose: string;
-  repayment_frequency: RepaymentFrequency;
-  term_weeks?: number;
-  weekly_repayment_amount?: number;
-}
+/**
+ * The application an officer may correct while a loan is Returned.
+ *
+ * This is the whole application, not only its terms: a reviewer returns a loan over sales
+ * figures or a missing guarantor at least as often as over the amount.
+ */
+export type ReturnedLoanEdit = ReturnedApplicationInput;
 
 interface Records {
   customers: Customer[];
@@ -265,7 +264,7 @@ export function PlmsProvider({ children }: { children: ReactNode }) {
     await refresh();
   }
   async function updateReturnedLoan(data: ReturnedLoanEdit) {
-    await updateReturnedLoanFn({ data });
+    await updateReturnedApplicationFn({ data });
     await refresh();
   }
   async function resubmitLoan(id: string) {

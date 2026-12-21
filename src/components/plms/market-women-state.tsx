@@ -7,6 +7,20 @@ export type Step = 1 | 2 | 3 | 4 | 5 | 6;
 export const STEP_ORDER: readonly Step[] = [1, 2, 3, 4, 5, 6];
 
 /**
+ * The six sections, in order. Here rather than beside the progress strip that draws them: the
+ * strip is a component, and a module that exports components cannot also export constants
+ * without breaking fast refresh.
+ */
+export const STEP_LABELS: Record<Step, string> = {
+  1: "Loan details",
+  2: "Market & business",
+  3: "Sales & income",
+  4: "Guarantor",
+  5: "Declaration",
+  6: "Review & submit",
+};
+
+/**
  * Move one step forwards or backwards, clamped at both ends.
  *
  * Indexing the declared order keeps the result a `Step` without asserting one: arithmetic on the
@@ -113,6 +127,48 @@ export function useMarketWomenForm() {
   return { form, setForm, update, guarantors, setGuarantors, reset };
 }
 
+/**
+ * What is missing on a step, or null when it is complete.
+ *
+ * Shared by the new-application wizard and the returned-loan editor: a correction has to clear
+ * the same bar the original application did, or a reviewer gets a loan back still missing the
+ * guarantor or the signature they returned it over.
+ */
+export function validateApplicationStep(
+  step: Step,
+  form: MarketWomenForm,
+  guarantors: GuarantorDraft[],
+): string | null {
+  switch (step) {
+    case 1:
+      if (!form.customerId) return "Select a customer.";
+      if (!form.principal || form.principal <= 0) return "Enter a valid loan amount.";
+      if (!form.purpose.trim()) return "Enter the loan purpose.";
+      return null;
+    case 2:
+      if (!form.marketName.trim()) return "Enter the market name.";
+      if (!form.productsSold.trim()) return "Enter what the applicant sells.";
+      return null;
+    case 3:
+      if (form.dailySales <= 0) return "Enter the daily sales amount.";
+      if (form.weeklySales <= 0) return "Enter the weekly sales amount.";
+      if (form.weeklyProfit <= 0) return "Enter the weekly profit amount.";
+      return null;
+    case 4:
+      if (guarantors.length === 0 || !guarantors[0]?.full_name.trim())
+        return "Enter at least one guarantor.";
+      if (!guarantors[0].phone.trim()) return "Enter the guarantor's phone number.";
+      return null;
+    case 5:
+      if (!form.applicantDeclaration) return "The applicant must confirm the declaration.";
+      if (!form.applicantSignatureData.trim())
+        return "Record the applicant's signature or thumbprint.";
+      return null;
+    case 6:
+      return null;
+  }
+}
+
 export interface StepProps {
   step: Step;
   form: MarketWomenForm;
@@ -121,4 +177,6 @@ export interface StepProps {
   setGuarantors: React.Dispatch<React.SetStateAction<GuarantorDraft[]>>;
   store: ReturnType<typeof usePlms>;
   calculated: ReturnType<typeof terms> | null;
+  /** Set while correcting an existing loan: the customer is fixed and may not be swapped. */
+  lockCustomer?: boolean;
 }

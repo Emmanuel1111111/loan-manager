@@ -88,17 +88,18 @@ export function Shell({ section, children }: { section: Section; children: React
       )}
       <aside className={`sidebar ${open ? "is-open" : ""}`}>
         <div className="brand">
-          {/* The logo keeps its own fixed width; BrandLogo fills whatever box it is given, so
-              sizing happens here rather than fighting the component's own w-full. */}
+          {/* BrandLogo fills whatever box it is given, so sizing happens here rather than
+              fighting the component's own w-full. Stacked, the mark gets most of the
+              sidebar's width instead of the 80px it had when it sat beside the text. */}
           <Link
             to="/"
-            className="w-20 shrink-0"
+            className="w-full max-w-[170px] shrink-0"
             aria-label="Yorkay78 Holdings Ghana Limited — dashboard"
           >
             <BrandLogo />
           </Link>
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight text-primary-foreground">
+          <div className="w-full min-w-0 text-center">
+            <p className="flex items-center justify-center gap-1.5 text-[13px] font-semibold leading-tight text-primary-foreground">
               <RoleIcon size={13} className="shrink-0" />
               {roleLabel}
             </p>

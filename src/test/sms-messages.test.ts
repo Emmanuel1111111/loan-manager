@@ -14,7 +14,7 @@ const disbursed = {
   amount: 10000,
   currencyCode: "GHS" as const,
   instalment: 423.08,
-  periodCount: 26,
+  periodCount: 24,
   frequency: "weekly" as RepaymentFrequency,
 };
 
@@ -46,7 +46,7 @@ describe("customer SMS", () => {
     expect(message).toContain("GHS 10,000.00");
     expect(message).toContain("GHS 423.08");
     expect(message).toContain("weekly");
-    expect(message).toContain("26 payments");
+    expect(message).toContain("24 payments");
     expect(message).toContain(COMPANY_NAME);
   });
 

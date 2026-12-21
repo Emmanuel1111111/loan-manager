@@ -31,7 +31,14 @@ import type { StepProps } from "./market-women-state";
 
 // Steps 1-3: loan details, market and business information, sales and income.
 // State lives in the parent form, which owns validation and submission; these render only.
-export function MarketWomenStepsEarly({ step, form, update, store, calculated }: StepProps) {
+export function MarketWomenStepsEarly({
+  step,
+  form,
+  update,
+  store,
+  calculated,
+  lockCustomer = false,
+}: StepProps) {
   switch (step) {
     case 1:
       return (
@@ -42,6 +49,7 @@ export function MarketWomenStepsEarly({ step, form, update, store, calculated }:
               name="customer"
               required
               defaultValue=""
+              disabled={lockCustomer}
               value={form.customerId}
               onChange={(e) => update({ customerId: e.target.value })}
             >
@@ -54,6 +62,12 @@ export function MarketWomenStepsEarly({ step, form, update, store, calculated }:
                 </option>
               ))}
             </select>
+            {lockCustomer && (
+              <span className="text-xs text-muted-foreground">
+                The customer cannot be changed on a correction. Lending to someone else is a new
+                application.
+              </span>
+            )}
           </label>
           <div className="form-grid">
             <label className="field">
@@ -83,7 +97,7 @@ export function MarketWomenStepsEarly({ step, form, update, store, calculated }:
               />
             </label>
             <label className="field">
-              Duration
+              Duration (months)
               <input
                 type="number"
                 min={store.settings.minTermMonths}

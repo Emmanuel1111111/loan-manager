@@ -250,10 +250,30 @@ export function currencyTotals(
   );
 }
 
+/**
+ * Weeks to a month, for quoting a repayment schedule. Four, not 52/12: see periodsInTerm.
+ */
+export const WEEKS_PER_MONTH = 4;
+
+/**
+ * How many instalments a term of this many months contains.
+ *
+ * Weekly and fortnightly collection count a month as four weeks, which is how the schedule is
+ * quoted to a trader: three months is twelve weekly payments, six months is twenty-four. The
+ * calendar-accurate 52/12 was used here before and produced 13 and 26 — a payment the officer
+ * had not quoted and the customer had not agreed to.
+ *
+ * Four-week months run slightly short of the calendar: 24 weekly payments cover 168 days
+ * rather than a full half-year. That is deliberate. The term is a count of collections, not a
+ * span of calendar time, and arrears are measured against the same count.
+ *
+ * Daily stays on working days (260 a year, ~22 a month) because a daily schedule tracks
+ * trading days rather than weeks.
+ */
 export function periodsInTerm(months: number, frequency: RepaymentFrequency) {
-  if (frequency === "daily") return Math.ceil((months * 260) / 12); // ~22 working days per month
-  if (frequency === "weekly") return Math.ceil((months * 52) / 12);
-  if (frequency === "biweekly") return Math.ceil((months * 26) / 12);
+  if (frequency === "daily") return Math.ceil((months * 260) / 12);
+  if (frequency === "weekly") return months * WEEKS_PER_MONTH;
+  if (frequency === "biweekly") return months * (WEEKS_PER_MONTH / 2);
   return months;
 }
 

@@ -1,21 +1,18 @@
 import { useState } from "react";
-import {
-  CircleDollarSign,
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  Building2,
-  DollarSign,
-  FileText,
-  Users,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
 import { terms } from "@/lib/plms/model";
-import { shiftStep, useMarketWomenForm, type Step } from "./market-women-state";
+import {
+  shiftStep,
+  useMarketWomenForm,
+  validateApplicationStep,
+  STEP_LABELS,
+  type Step,
+} from "./market-women-state";
+import { StepIndicator } from "./market-women-stepper";
 import { MarketWomenStepsEarly } from "./market-women-steps";
 import { MarketWomenStepsLate } from "./market-women-review";
 
@@ -23,24 +20,6 @@ interface Props {
   open: boolean;
   onOpenChange: (value: boolean) => void;
 }
-
-const STEP_LABELS: Record<Step, string> = {
-  1: "Loan details",
-  2: "Market & business",
-  3: "Sales & income",
-  4: "Guarantor",
-  5: "Declaration",
-  6: "Review & submit",
-};
-
-const STEP_ICONS: Record<Step, React.ReactNode> = {
-  1: <CircleDollarSign size={16} />,
-  2: <Building2 size={16} />,
-  3: <DollarSign size={16} />,
-  4: <Users size={16} />,
-  5: <FileText size={16} />,
-  6: <ShieldCheck size={16} />,
-};
 
 export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
   const store = usePlms();
@@ -79,34 +58,8 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
   if (!open && seeded) setSeeded(false);
 
   function validateStep(): boolean {
-    switch (step) {
-      case 1:
-        if (!form.customerId) return fail("Select a customer.");
-        if (!form.principal || form.principal <= 0) return fail("Enter a valid loan amount.");
-        if (!form.purpose.trim()) return fail("Enter the loan purpose.");
-        break;
-      case 2:
-        if (!form.marketName.trim()) return fail("Enter the market name.");
-        if (!form.productsSold.trim()) return fail("Enter what the applicant sells.");
-        break;
-      case 3:
-        if (form.dailySales <= 0) return fail("Enter the daily sales amount.");
-        if (form.weeklySales <= 0) return fail("Enter the weekly sales amount.");
-        if (form.weeklyProfit <= 0) return fail("Enter the weekly profit amount.");
-        break;
-      case 4:
-        if (guarantors.length === 0 || !guarantors[0]?.full_name.trim())
-          return fail("Enter at least one guarantor.");
-        if (!guarantors[0]?.phone.trim()) return fail("Enter the guarantor's phone number.");
-        break;
-      case 5:
-        if (!form.applicantDeclaration) return fail("The applicant must confirm the declaration.");
-        if (!form.applicantSignatureData.trim())
-          return fail("Record the applicant's signature or thumbprint.");
-        break;
-      case 6:
-        break;
-    }
+    const problem = validateApplicationStep(step, form, guarantors);
+    if (problem) return fail(problem);
     setError("");
     return true;
   }
@@ -191,24 +144,7 @@ export function MarketWomenLoanForm({ open, onOpenChange }: Props) {
           Step {step} of 6 — {STEP_LABELS[step]}
         </DialogDescription>
 
-        <ol className="mb-6 flex flex-wrap gap-2">
-          {([1, 2, 3, 4, 5, 6] as Step[]).map((n) => (
-            <li
-              key={n}
-              aria-current={n === step ? "step" : undefined}
-              className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs ${
-                n === step
-                  ? "border-primary bg-primary/10 font-medium text-primary"
-                  : n < step
-                    ? "border-transparent bg-muted text-muted-foreground"
-                    : "border-dashed text-muted-foreground"
-              }`}
-            >
-              {n < step ? <Check size={14} /> : STEP_ICONS[n]}
-              <span className="hidden sm:inline">{STEP_LABELS[n]}</span>
-            </li>
-          ))}
-        </ol>
+        <StepIndicator step={step} />
 
         <form
           onSubmit={(event) => {

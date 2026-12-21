@@ -113,8 +113,11 @@
   }
   .brand {
     display: flex;
+    /* Column, not row: the logo sits above the signed-in role and email rather than beside
+       them, which gives the mark the sidebar's full width instead of a 80px sliver. */
+    flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     padding: 0;
     min-width: 0;
   }

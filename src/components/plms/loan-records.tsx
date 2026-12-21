@@ -11,17 +11,17 @@ import {
   ClipboardCheck,
   Pencil,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { usePlms } from "@/lib/plms/store";
-import { can, currency, terms, type Loan } from "@/lib/plms/model";
-import { downloadLoanStatement } from "@/lib/plms/loan-statement";
+import { can, currency, terms } from "@/lib/plms/model";
 import { PageHeading, Person, StatusBadge } from "./shell";
 import { PaymentForm, MarketWomenLoanForm } from "./forms";
 import { DocumentsPanel } from "./documents";
 import { LoanApprovalDialog } from "./loan-approval-dialog";
-import { LoanReturnDialogs, ReturnNotice } from "./loan-return";
+import { LoanReturnDialogs } from "./loan-return";
+import { useLoanActions } from "./use-loan-actions";
+import { ReturnNotice } from "./return-notice";
 
 export function Loans({
   initialSearch = "",
@@ -38,7 +38,7 @@ export function Loans({
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [returnId, setReturnId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, act, transition, statement } = useLoanActions(store);
   const [marketWomenForm, setMarketWomenForm] = useState(false);
   const filtered = store.loans.filter(
     (l) =>
@@ -50,34 +50,6 @@ export function Loans({
   const detail = store.loans.find((l) => l.id === detailId);
   const returningLoan = store.loans.find((l) => l.id === returnId);
   const editingLoan = store.loans.find((l) => l.id === editId);
-  async function transition(id: string, next: string) {
-    await act(
-      () => store.transition(id, next),
-      next === "Active" ? "Loan disbursed" : `Application ${next.toLowerCase()}`,
-    );
-  }
-  /** Wraps a loan action in the shared busy flag and error toast. */
-  async function act(work: () => Promise<void>, done: string) {
-    setBusy(true);
-    try {
-      await work();
-      toast.success(done);
-      return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Unable to update loan");
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function statement(loan: Loan) {
-    const customer = store.customers.find((c) => c.id === loan.customer_id)?.name ?? "";
-    try {
-      await downloadLoanStatement(loan, customer, store.repayments);
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "Could not build the statement.");
-    }
-  }
   return (
     <>
       <PageHeading

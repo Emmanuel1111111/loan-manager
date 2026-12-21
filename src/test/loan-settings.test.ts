@@ -9,7 +9,10 @@ describe("workspace loan settings", () => {
       instalment: 183.33,
       periodCount: 6,
     });
-    expect(terms(1000, 10, 6, "flat", "weekly").periodCount).toBe(26);
+    // Four weeks to a month, so six months is 24 collections and not the calendar's 26.
+    expect(terms(1000, 10, 6, "flat", "weekly").periodCount).toBe(24);
+    expect(terms(1000, 10, 3, "flat", "weekly").periodCount).toBe(12);
+    expect(terms(1000, 10, 6, "flat", "biweekly").periodCount).toBe(12);
   });
 
   it("calculates a reducing-balance loan using its annual rate", () => {
