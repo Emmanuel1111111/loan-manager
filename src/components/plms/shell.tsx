@@ -95,7 +95,7 @@ export function Shell({ section, children }: { section: Section; children: React
             className="w-20 shrink-0"
             aria-label="Yorkay78 Holdings Ghana Limited — dashboard"
           >
-            <BrandLogo className="rounded-md p-1" />
+            <BrandLogo />
           </Link>
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[13px] font-semibold leading-tight text-primary-foreground">

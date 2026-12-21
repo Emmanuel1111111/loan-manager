@@ -91,7 +91,7 @@ function Page() {
     <main className="auth-layout">
       <div className="w-full max-w-[410px]">
         <div className="auth-form relative space-y-5 rounded-2xl border border-white/50 bg-card/95 p-7 shadow-2xl backdrop-blur-md">
-          <BrandLogo className="mx-auto max-w-[260px] rounded-lg" />
+          <BrandLogo className="mx-auto max-w-[260px]" />
 
           {invitation === null && (
             <p className="text-sm text-muted-foreground">Checking your invitation…</p>
